@@ -1,0 +1,9 @@
+{
+  "repository": "exact-rational",
+  "archive": "exact-rational-0.1.4.zip",
+  "sha256": "1a2e714f646b799665e013fd60f904242a2edfd4209f1fa72eb7dc4d357aafd3",
+  "parent_archive": "exact-rational-0.1.4.zip",
+  "parent_sha256": "1a2e714f646b799665e013fd60f904242a2edfd4209f1fa72eb7dc4d357aafd3",
+  "parent_version": "0.1.4",
+  "release_version": "0.2.0"
+}

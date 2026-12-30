@@ -1,0 +1,19 @@
+[package]
+name = "num-bigint"
+version = "0.6.0"
+edition = "2024"
+rust-version = "1.100.1"
+description = "Local compatibility exports backed by exact-rational"
+license = "MIT"
+repository = "https://github.com/grigoryfedyukovich/exact-rational"
+publish = false
+
+[features]
+default = ["std"]
+std = ["exact-rational/std"]
+
+[dependencies]
+exact-rational = { path = "../..", version = "=0.2.0", default-features = false, features = ["num-compat"] }
+
+[lints.rust]
+unsafe_code = "forbid"

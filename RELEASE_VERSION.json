@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "repository": "exact-rational",
+  "release_version": "0.2.0",
+  "cargo_version": "0.2.0",
+  "previous_version": "0.1.4",
+  "increment": "milestone",
+  "date_local": "2026-12-29",
+  "timezone": "America/New_York",
+  "stage": "stage821-safe-numeric",
+  "reason": "Prepare the safe integer implementation and local compatibility packages",
+  "packages": [
+    {
+      "package": "exact-rational",
+      "manifest": "Cargo.toml",
+      "cargo_version": "0.2.0",
+      "release_version": "0.2.0",
+      "previous_version": "0.1.4",
+      "increment": "milestone"
+    },
+    {
+      "package": "num-bigint",
+      "manifest": "compat/num-bigint/Cargo.toml",
+      "cargo_version": "0.6.0",
+      "release_version": "0.6.0",
+      "previous_version": "0.5.1",
+      "increment": "milestone"
+    },
+    {
+      "package": "num-integer",
+      "manifest": "compat/num-integer/Cargo.toml",
+      "cargo_version": "0.2.0",
+      "release_version": "0.2.0",
+      "previous_version": "0.1.47",
+      "increment": "milestone"
+    },
+    {
+      "package": "num-rational",
+      "manifest": "compat/num-rational/Cargo.toml",
+      "cargo_version": "0.5.0",
+      "release_version": "0.5.0",
+      "previous_version": "0.4.2",
+      "increment": "milestone"
+    },
+    {
+      "package": "num-traits",
+      "manifest": "compat/num-traits/Cargo.toml",
+      "cargo_version": "0.3.0",
+      "release_version": "0.3.0",
+      "previous_version": "0.2.19",
+      "increment": "milestone"
+    },
+    {
+      "package": "safe-numeric-consumer",
+      "manifest": "compat/consumer/Cargo.toml",
+      "cargo_version": "0.2.0",
+      "release_version": "0.2.0",
+      "previous_version": "0.1.4",
+      "increment": "milestone"
+    },
+    {
+      "package": "exact-rational-alloc-consumer",
+      "manifest": "validation/alloc-consumer/Cargo.toml",
+      "cargo_version": "0.2.0",
+      "release_version": "0.2.0",
+      "previous_version": "0.1.4",
+      "increment": "milestone"
+    },
+    {
+      "package": "num-bigint-doc-replay",
+      "manifest": "validation/bigint-docs/Cargo.toml",
+      "cargo_version": "0.2.0",
+      "release_version": "0.2.0",
+      "previous_version": "0.1.4",
+      "increment": "milestone"
+    },
+    {
+      "package": "integer-upstream-tests",
+      "manifest": "validation/upstream/Cargo.toml",
+      "cargo_version": "0.2.0",
+      "release_version": "0.2.0",
+      "previous_version": "0.1.4",
+      "increment": "milestone"
+    }
+  ],
+  "parent_archive": "exact-rational-0.1.4.zip",
+  "parent_sha256": "1a2e714f646b799665e013fd60f904242a2edfd4209f1fa72eb7dc4d357aafd3"
+}

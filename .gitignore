@@ -1,0 +1,17 @@
+/target/
+/validation/target/
+/compat/*/target/
+/validation/*/target/
+.DS_Store
+
+# Inventory and notes from the imported source archive
+/CURRENT_DEPENDENCIES.json
+/CURRENT_SOURCE_SHA256.json
+/SOURCE_SHA256SUMS
+/SHA256SUMS
+/msg.txt
+/rem.txt
+
+# Local validation output
+*.log
+/validation/results/

@@ -1,0 +1,29 @@
+[package]
+publish = false
+authors = ["The Rust Project Developers"]
+description = "Numeric traits for generic mathematics"
+documentation = "https://docs.rs/num-traits"
+keywords = ["mathematics", "numerics"]
+categories = ["algorithms", "science", "no-std"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rust-num/num-traits"
+name = "num-traits"
+version = "0.3.0"
+readme = "README.md"
+build = "build.rs"
+exclude = ["/ci/*", "/.github/*"]
+edition = "2021"
+rust-version = "1.100.1"
+
+[package.metadata.docs.rs]
+features = ["std"]
+rustdoc-args = ["--generate-link-to-definition"]
+
+[features]
+default = ["std"]
+std = []
+i128 = []
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("libm"))'] }
