@@ -49,7 +49,7 @@ impl BigUint {
         }
         Self::from_nat(Nat(words))
     }
-    pub(super) fn words(&self) -> &[u64] {
+    pub(crate) fn words(&self) -> &[u64] {
         match &self.0 {
             Mag::Small([0, 0]) => &[],
             Mag::Small(pair @ [_, 0]) => &pair[..1],
@@ -198,6 +198,11 @@ impl BigUint {
         }
         let (q, r) = divide::div_rem::<true, true>(self.words(), rhs.words());
         Some((Self::from_division(q), Self::from_division(r)))
+    }
+    pub(crate) fn div_exact(&self, rhs: &Self) -> Self {
+        let (quotient, remainder) = self.div_rem(rhs);
+        assert!(remainder.is_zero(), "inexact natural division");
+        quotient
     }
     pub fn div_rem(&self, rhs: &Self) -> (Self, Self) {
         self.checked_div_rem(rhs)

@@ -30,6 +30,17 @@ mod average;
 pub use crate::average::Average;
 pub use crate::average::{average_ceil, average_floor};
 
+/// Operation requested by the local rational compatibility package.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RatioOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
 pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
     /// Optional exact comparison of two ratios with positive denominators.
     /// Implementations return `None` for unsupported inputs; callers retain
@@ -41,6 +52,20 @@ pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
         _other: &Self,
         _other_denominator: &Self,
     ) -> Option<core::cmp::Ordering> {
+        None
+    }
+
+    /// Optional arithmetic on raw ratios with positive denominators.
+    /// Results must be reduced with positive denominator. Return `None`
+    /// to retain the generic implementation for unsupported values.
+    #[doc(hidden)]
+    fn ratio_arithmetic(
+        &self,
+        _denominator: &Self,
+        _other: &Self,
+        _other_denominator: &Self,
+        _op: RatioOp,
+    ) -> Option<(Self, Self)> {
         None
     }
 

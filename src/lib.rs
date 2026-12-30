@@ -130,23 +130,27 @@ impl Rational {
     /// return None. The result is reduced even for noncanonical inputs.
     pub fn from_words_le(
         negative: bool,
-        mut numerator: Vec<u64>,
-        mut denominator: Vec<u64>,
+        numerator: Vec<u64>,
+        denominator: Vec<u64>,
     ) -> Option<Self> {
-        while numerator.last() == Some(&0) {
-            numerator.pop();
-        }
-        while denominator.last() == Some(&0) {
-            denominator.pop();
-        }
-        let (n, d) = (Nat(numerator), Nat(denominator));
+        Self::from_magnitudes(
+            negative,
+            BigUint::from_words_le(numerator),
+            BigUint::from_words_le(denominator),
+        )
+    }
+
+    fn from_magnitudes(negative: bool, n: BigUint, d: BigUint) -> Option<Self> {
         if d.is_zero() {
             return None;
         }
         if n.is_zero() {
             return Some(Self::ZERO);
         }
-        let g = gcd::gcd(&n, &d);
+        if d.is_one() {
+            return Some(Self::pack(negative, n, d));
+        }
+        let g = n.gcd(&d);
         if g.is_one() {
             Some(Self::pack(negative, n, d))
         } else {
@@ -160,7 +164,7 @@ impl Rational {
         match &self.0 {
             Inline(0, _) => f(false, &[], &[1]),
             Inline(n, d) => f(*n < 0, &[n.unsigned_abs()], &[d.get()]),
-            Repr::Wide(x) => f(x.neg, &x.n.0, &x.d.0),
+            Repr::Wide(x) => f(x.neg, x.n.words(), x.d.words()),
         }
     }
 
@@ -186,19 +190,19 @@ impl Rational {
         }
         Self(Repr::Wide(Box::new(Wide {
             neg,
-            n: Nat::from_u128(n),
-            d: Nat::from_u128(d),
+            n: BigUint::from(n),
+            d: BigUint::from(d),
         })))
     }
 
-    fn pack(neg: bool, n: Nat, d: Nat) -> Self {
+    fn pack(neg: bool, n: BigUint, d: BigUint) -> Self {
         if n.is_zero() {
             return Self::ZERO;
         }
-        if let ([x], [y]) = (n.0.as_slice(), d.0.as_slice())
-            && *x <= (i64::MAX as u64) + neg as u64
+        if let (Some(x), Some(y)) = (n.to_u64(), d.to_u64())
+            && x <= (i64::MAX as u64) + neg as u64
         {
-            return Self::small(neg, *x, *y);
+            return Self::small(neg, x, y);
         }
         Self(Repr::Wide(Box::new(Wide { neg, n, d })))
     }

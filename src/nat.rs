@@ -149,19 +149,30 @@ impl Nat {
     }
 
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
-        let (long, short) = if self.0.len() >= rhs.0.len() {
-            (self, rhs)
-        } else {
-            (rhs, self)
-        };
-        match short.0.as_slice() {
+        Self::mul_words(&self.0, &rhs.0)
+    }
+
+    fn mul_words(a: &[u64], b: &[u64]) -> Self {
+        let (long, short) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+        match short {
             [] => return Self(Vec::new()),
-            &[word] => return long.mul_word(word),
+            &[word] => {
+                let mut words = Vec::with_capacity(long.len() + 1);
+                let mut carry = 0;
+                for &digit in long {
+                    let (low, high) = digit.carrying_mul_add(word, carry, 0);
+                    words.push(low);
+                    carry = high;
+                }
+                if carry != 0 {
+                    words.push(carry);
+                }
+                return Self(words);
+            }
             _ => {}
         }
-
-        let mut words = vec![0; long.0.len() + short.0.len()];
-        multiply::into(&long.0, &short.0, &mut words);
+        let mut words = vec![0; long.len() + short.len()];
+        multiply::into(long, short, &mut words);
         let mut result = Self(words);
         result.normalize();
         result
@@ -169,16 +180,16 @@ impl Nat {
 
     // Compare a*b with c*d when leading-word bounds overlap. A common
     // stride lets us compare zero-extended products directly.
-    pub(crate) fn compare_products(a: &Self, b: &Self, c: &Self, d: &Self) -> Ordering {
-        let width = (a.0.len() + b.0.len()).max(c.0.len() + d.0.len());
+    pub(crate) fn compare_products(a: &[u64], b: &[u64], c: &[u64], d: &[u64]) -> Ordering {
+        let width = (a.len() + b.len()).max(c.len() + d.len());
         const CAP: usize = 16;
         if width > CAP {
-            return a.mul(b).cmp(&c.mul(d));
+            return Self::mul_words(a, b).cmp(&Self::mul_words(c, d));
         }
         let mut left = [0u64; CAP];
         let mut right = [0u64; CAP];
-        multiply::schoolbook(&a.0, &b.0, &mut left);
-        multiply::schoolbook(&c.0, &d.0, &mut right);
+        multiply::schoolbook(a, b, &mut left);
+        multiply::schoolbook(c, d, &mut right);
         left[..width].iter().rev().cmp(right[..width].iter().rev())
     }
 

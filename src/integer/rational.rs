@@ -1,15 +1,10 @@
 //! Exact conversions between the two public number types.
-use super::Integer;
+use super::{BigUint, Integer};
 use crate::{Inline, Nat, Rational, Repr};
-use alloc::vec;
 
 impl From<Integer> for Rational {
     fn from(n: Integer) -> Self {
-        if let Some(x) = n.magnitude_u128() {
-            Self::pack128(n.negative, x, 1)
-        } else {
-            Self::pack(n.negative, n.into_magnitude(), Nat(vec![1]))
-        }
+        Self::pack(n.negative, n.mag, BigUint::ONE)
     }
 }
 
@@ -23,20 +18,10 @@ impl Rational {
     /// Build a fraction from signed integers. The sign of the denominator
     /// is moved into the numerator, and a zero denominator returns `None`.
     pub fn from_integers(n: Integer, d: Integer) -> Option<Self> {
-        if d.is_zero() {
-            return None;
-        }
-        if n.is_zero() {
-            return Some(Self::ZERO);
-        }
-        let neg = n.is_negative() != d.is_negative();
         if let (Some(x), Some(y)) = (n.magnitude_u128(), d.magnitude_u128()) {
-            return Some(Self::reduce128(neg, x, y));
+            return (y != 0).then(|| Self::reduce128(n.negative ^ d.negative, x, y));
         }
-        if d.magnitude_u128() == Some(1) {
-            return Some(Self::pack(neg, n.into_magnitude(), Nat(vec![1])));
-        }
-        Self::from_words_le(neg, n.into_magnitude().0, d.into_magnitude().0)
+        Self::from_magnitudes(n.negative ^ d.negative, n.mag, d.mag)
     }
 
     /// Transfer the reduced numerator and positive denominator.
@@ -44,8 +29,11 @@ impl Rational {
         match self.0 {
             Inline(n, d) => (Integer::from(n), Integer::from(d.get())),
             Repr::Wide(w) => (
-                Integer::from_magnitude(w.neg, w.n),
-                Integer::from_magnitude(false, w.d),
+                Integer {
+                    negative: w.neg,
+                    mag: w.n,
+                },
+                Integer::from(w.d),
             ),
         }
     }
@@ -54,7 +42,10 @@ impl Rational {
     pub fn numerator(&self) -> Integer {
         match &self.0 {
             Inline(n, _) => Integer::from(*n),
-            Repr::Wide(w) => Integer::from_magnitude(w.neg, w.n.clone()),
+            Repr::Wide(w) => Integer {
+                negative: w.neg,
+                mag: w.n.clone(),
+            },
         }
     }
 
@@ -62,7 +53,7 @@ impl Rational {
     pub fn denominator(&self) -> Integer {
         match &self.0 {
             Inline(_, d) => Integer::from(d.get()),
-            Repr::Wide(w) => Integer::from_magnitude(false, w.d.clone()),
+            Repr::Wide(w) => Integer::from(w.d.clone()),
         }
     }
 
@@ -93,8 +84,11 @@ impl Rational {
         let q = match &self.0 {
             Inline(n, d) => Integer::from(i128::from(*n) / i128::from(d.get())),
             Repr::Wide(w) => {
-                let (q, _) = crate::nat::divide::div_rem::<true, false>(&w.n.0, &w.d.0);
-                Integer::from_division_magnitude(w.neg, q)
+                let mag = &w.n / &w.d;
+                Integer {
+                    negative: w.neg && !mag.is_zero(),
+                    mag,
+                }
             }
         };
         match (direction, self.is_negative()) {
@@ -120,6 +114,63 @@ impl Rational {
 
 #[cfg(feature = "num-compat")]
 impl Integer {
+    // Try the raw operation in native widths. Unlike the native Rational
+    // representation, Ratio::new_raw can hold unreduced inputs, so reduce
+    // the result even when the usual canonical-input shortcuts would apply.
+    pub(super) fn ratio_arithmetic(
+        &self,
+        denominator: &Self,
+        other: &Self,
+        other_denominator: &Self,
+        op: num_integer::RatioOp,
+    ) -> Option<(Self, Self)> {
+        use num_integer::RatioOp::*;
+        if !denominator.is_positive() || !other_denominator.is_positive() {
+            return None;
+        }
+        let (a, b, c, d) = (
+            self.magnitude_u128()?,
+            denominator.magnitude_u128()?,
+            other.magnitude_u128()?,
+            other_denominator.magnitude_u128()?,
+        );
+        let (negative, n, den) = match op {
+            Add | Sub => {
+                let (x, y, den) = if b == d {
+                    (a, c, b)
+                } else {
+                    (a.checked_mul(d)?, c.checked_mul(b)?, b.checked_mul(d)?)
+                };
+                let (left, right) = (self.negative, other.negative ^ (op == Sub));
+                let (sign, n) = if left == right {
+                    (left, x.checked_add(y)?)
+                } else if x >= y {
+                    (left, x - y)
+                } else {
+                    (right, y - x)
+                };
+                (sign, n, den)
+            }
+            Mul => (
+                self.negative ^ other.negative,
+                a.checked_mul(c)?,
+                b.checked_mul(d)?,
+            ),
+            Div if c != 0 => (
+                self.negative ^ other.negative,
+                a.checked_mul(d)?,
+                b.checked_mul(c)?,
+            ),
+            _ => return None,
+        };
+        if n == 0 {
+            return Some((Self::ZERO, Self::ONE));
+        }
+        let g = crate::gcd::double(n, den);
+        let (n, den) = if g == 1 { (n, den) } else { (n / g, den / g) };
+        Some((Self::from_u128_parts(negative, n), Self::from(den)))
+    }
+
     // This also accepts unreduced ratios with positive denominators.
     pub(super) fn compare_positive_ratio(
         &self,
@@ -142,9 +193,8 @@ impl Integer {
     }
 }
 
-#[cfg(feature = "num-compat")]
-impl super::BigUint {
-    pub(super) fn compare_products(&self, b: &Self, c: &Self, d: &Self) -> core::cmp::Ordering {
+impl BigUint {
+    pub(crate) fn compare_products(&self, b: &Self, c: &Self, d: &Self) -> core::cmp::Ordering {
         if let (Some(a), Some(b), Some(c), Some(d)) =
             (self.to_u128(), b.to_u128(), c.to_u128(), d.to_u128())
             && let (Some(left), Some(right)) = (a.checked_mul(b), c.checked_mul(d))
@@ -163,8 +213,7 @@ impl super::BigUint {
         if c.is_zero() || d.is_zero() {
             return core::cmp::Ordering::Greater;
         }
-        crate::wide::bounded_order(self.words(), b.words(), c.words(), d.words()).unwrap_or_else(
-            || Nat::compare_products(&self.as_nat(), &b.as_nat(), &c.as_nat(), &d.as_nat()),
-        )
+        crate::wide::bounded_order(self.words(), b.words(), c.words(), d.words())
+            .unwrap_or_else(|| Nat::compare_products(self.words(), b.words(), c.words(), d.words()))
     }
 }

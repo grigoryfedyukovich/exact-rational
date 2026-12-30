@@ -1,7 +1,7 @@
 //! Operations on normalized signed magnitudes.
 use super::{
-    Inline, Nat, Rational, Repr,
-    gcd::{double, gcd, word},
+    BigUint, Inline, Rational, Repr,
+    gcd::{double, word},
     product as word_product,
 };
 use alloc::borrow::Cow;
@@ -10,8 +10,8 @@ use core::cmp::Ordering;
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct Wide {
     pub neg: bool,
-    pub n: Nat,
-    pub d: Nat,
+    pub n: BigUint,
+    pub d: BigUint,
 }
 
 impl Rational {
@@ -19,19 +19,19 @@ impl Rational {
         match &self.0 {
             Inline(a, b) => Cow::Owned(Wide {
                 neg: *a < 0,
-                n: Nat::from_u128(a.unsigned_abs() as u128),
-                d: Nat::from_u128(b.get() as u128),
+                n: BigUint::from(a.unsigned_abs()),
+                d: BigUint::from(b.get()),
             }),
             Repr::Wide(w) => Cow::Borrowed(w),
         }
     }
 }
 
-fn cancel<'a>(x: &'a Nat, y: &'a Nat) -> (Cow<'a, Nat>, Cow<'a, Nat>) {
+fn cancel<'a>(x: &'a BigUint, y: &'a BigUint) -> (Cow<'a, BigUint>, Cow<'a, BigUint>) {
     if x.is_one() || y.is_one() {
         return (Cow::Borrowed(x), Cow::Borrowed(y));
     }
-    let g = gcd(x, y);
+    let g = x.gcd(y);
     if g.is_one() {
         (Cow::Borrowed(x), Cow::Borrowed(y))
     } else {
@@ -58,10 +58,10 @@ pub(super) fn product(a: &Wide, b: &Wide, invert: bool) -> Rational {
     }
     let (x, v) = cancel(&a.n, bd);
     let (y, u) = cancel(bn, &a.d);
-    Rational::pack(neg, x.mul(&y), u.mul(&v))
+    Rational::pack(neg, x.mul(y.as_ref()), u.mul(v.as_ref()))
 }
 
-fn signed_sum(a: &Nat, na: bool, b: &Nat, nb: bool) -> (bool, Nat) {
+fn signed_sum(a: &BigUint, na: bool, b: &BigUint, nb: bool) -> (bool, BigUint) {
     if na == nb {
         (na, a.add(b))
     } else if a >= b {
@@ -81,7 +81,7 @@ pub(super) fn sum(a: &Wide, b: &Wide, subtract: bool) -> Rational {
         if a.d.is_one() {
             return Rational::pack(neg, n, a.d.clone());
         }
-        let h = gcd(&n, &a.d);
+        let h = n.gcd(&a.d);
         return if h.is_one() {
             Rational::pack(neg, n, a.d.clone())
         } else {
@@ -97,7 +97,7 @@ pub(super) fn sum(a: &Wide, b: &Wide, subtract: bool) -> Rational {
         let (neg, n) = signed_sum(&a.n, a.neg, &b.n.mul(&a.d), b_neg);
         return Rational::pack(neg, n, a.d.clone());
     }
-    let g = gcd(&a.d, &b.d);
+    let g = a.d.gcd(&b.d);
     if g.is_one() {
         let (neg, n) = signed_sum(&a.n.mul(&b.d), a.neg, &b.n.mul(&a.d), b_neg);
         return Rational::pack(neg, n, a.d.mul(&b.d));
@@ -109,7 +109,7 @@ pub(super) fn sum(a: &Wide, b: &Wide, subtract: bool) -> Rational {
     }
     // gcd(u,v)=1. No factor of u or v divides the numerator, so only
     // factors of the original denominator gcd can remain.
-    let h = gcd(&n, &g);
+    let h = n.gcd(&g);
     if h.is_one() {
         Rational::pack(neg, n, u.mul(&b.d))
     } else {
@@ -135,21 +135,21 @@ pub(super) fn fused_words(a: i64, b: u64, c: i64, d: u64, e: i64, f: u64) -> Rat
     } else {
         (q / g as u128, b / g)
     };
-    let x = Nat::from_u128(left).mul_word(a.unsigned_abs());
-    let y = Nat::from_u128(p).mul_word(right);
+    let x = BigUint::from(left) * a.unsigned_abs();
+    let y = BigUint::from(p) * right;
     let (neg, n) = signed_sum(&x, a < 0, &y, (c < 0) == (e < 0));
     if n.is_zero() {
         return Rational::ZERO;
     }
-    let den = Nat::from_u128(q).mul_word(right);
+    let den = BigUint::from(q) * right;
     if g == 1 {
         return Rational::pack(neg, n, den);
     }
-    let h = word(g, n.rem_word(g));
+    let h = word(g, (&n % g).to_u64().expect("remainder fits a word"));
     if h == 1 {
         return Rational::pack(neg, n, den);
     }
-    let h = Nat::from_u128(h as u128);
+    let h = BigUint::from(h);
     Rational::pack(neg, n.div_exact(&h), den.div_exact(&h))
 }
 
@@ -195,8 +195,7 @@ fn wide_order(a: &Wide, b: &Wide) -> Ordering {
     if a.d == b.d {
         return a.n.cmp(&b.n);
     }
-    bounded_order(&a.n.0, &b.d.0, &b.n.0, &a.d.0)
-        .unwrap_or_else(|| Nat::compare_products(&a.n, &b.d, &b.n, &a.d))
+    a.n.compare_products(&b.d, &b.n, &a.d)
 }
 
 // Multiplication by one word only needs a carry. The highest differing
@@ -218,7 +217,7 @@ pub(super) fn compare(a: &Rational, b: &Rational) -> Ordering {
     fn mixed(x: i64, y: u64, r: &Wide) -> Ordering {
         // With a shared denominator, a wide numerator lies beyond the inline
         // signed range. A wide integer also exceeds any same-sign inline fraction.
-        if x == 0 || r.d.is_one() || r.d.0.as_slice() == [y] {
+        if x == 0 || r.d.is_one() || r.d.words() == [y] {
             return if r.neg {
                 Ordering::Greater
             } else {
@@ -229,8 +228,8 @@ pub(super) fn compare(a: &Rational, b: &Rational) -> Ordering {
             return r.neg.cmp(&(x < 0));
         }
         let magnitude = x.unsigned_abs();
-        let cmp = bounded_order(&r.d.0, &[magnitude], &r.n.0, &[y])
-            .unwrap_or_else(|| compare_word_products(&r.d.0, magnitude, &r.n.0, y));
+        let cmp = bounded_order(r.d.words(), &[magnitude], r.n.words(), &[y])
+            .unwrap_or_else(|| compare_word_products(r.d.words(), magnitude, r.n.words(), y));
         if r.neg { cmp.reverse() } else { cmp }
     }
     match (&a.0, &b.0) {

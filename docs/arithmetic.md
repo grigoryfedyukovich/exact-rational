@@ -2,9 +2,11 @@
 
 `Integer` stores a sign and an inline unsigned 128-bit magnitude, or a vector of little-endian 64-bit words. The sign and magnitude are normalized after operations, including when subtraction returns an inline value or zero. `bits()` and `magnitude_bit()` inspect the absolute value. `bit()`, arithmetic right shift, and signed bitwise operators follow infinite two's-complement semantics.
 
-`Rational` stores a reduced fraction as an inline `i64` numerator and `u64` denominator when both fit. Wider values use a boxed pair of magnitudes. Inline comparisons use exact `i128` cross-products. Wide comparisons first bound both cross-products from leading words and compare them exactly if the bounds overlap.
+`Rational` stores a reduced fraction as an inline `i64` numerator and `u64` denominator when both fit. Wider values use a boxed pair of magnitudes. Each magnitude shares the integer type’s 128-bit inline representation and allocates separately only when it exceeds 128 bits. Inline comparisons use exact `i128` cross-products. Wide comparisons first bound both cross-products from leading words and compare them exactly if the bounds overlap.
 
 Fraction addition reuses equal denominators. Multiplication cancels common factors before forming products. `sub_mul` computes `a − b × c`, using checked native intermediates when possible and arbitrary-precision arithmetic as needed. This operation also matches the update in exact matrix row reduction.
+
+The numeric compatibility layer dispatches comparisons to the exact integer cross-product comparison. Arithmetic on raw positive-denominator fractions tries native checked products and one reduction before falling back to the generic algorithm.
 
 Large integer products use schoolbook multiplication, Karatsuba, or three-way Toom–Cook according to size and operand balance. Recursive division estimates quotients from normalized blocks and corrects the estimates with exact arithmetic. GCD uses binary GCD at native widths and batched Euclidean steps for larger operands. These algorithms use safe Rust and the standard `core` and `alloc` libraries.
 

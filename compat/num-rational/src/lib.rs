@@ -35,7 +35,7 @@ use core::str::FromStr;
 #[cfg(feature = "num-bigint")]
 use num_bigint::{BigInt, BigUint, Sign, ToBigInt};
 
-use num_integer::Integer;
+use num_integer::{Integer, RatioOp};
 use num_traits::float::FloatCore;
 use num_traits::{
     Bounded, CheckedAdd, CheckedDiv, CheckedMul, CheckedSub, ConstOne, ConstZero, FromPrimitive,
@@ -100,6 +100,20 @@ impl<T> Ratio<T> {
 }
 
 impl<T: Clone + Integer> Ratio<T> {
+    #[inline]
+    fn fast_binary(&self, other: &Self, op: RatioOp) -> Option<Self> {
+        self.numer
+            .ratio_arithmetic(&self.denom, &other.numer, &other.denom, op)
+            .map(|(numer, denom)| Self::new_raw(numer, denom))
+    }
+
+    #[inline]
+    fn fast_scalar(&self, other: &T, op: RatioOp) -> Option<Self> {
+        self.numer
+            .ratio_arithmetic(&self.denom, other, &T::one(), op)
+            .map(|(numer, denom)| Self::new_raw(numer, denom))
+    }
+
     /// Creates a new `Ratio`.
     ///
     /// **Panics if `denom` is zero.**
@@ -478,11 +492,15 @@ mod opassign {
     use core::ops::{AddAssign, DivAssign, MulAssign, RemAssign, SubAssign};
 
     use crate::Ratio;
-    use num_integer::Integer;
+    use num_integer::{Integer, RatioOp};
     use num_traits::NumAssign;
 
     impl<T: Clone + Integer + NumAssign> AddAssign for Ratio<T> {
         fn add_assign(&mut self, other: Ratio<T>) {
+            if let Some(result) = self.fast_binary(&other, RatioOp::Add) {
+                *self = result;
+                return;
+            }
             if self.denom == other.denom {
                 self.numer += other.numer
             } else {
@@ -499,6 +517,10 @@ mod opassign {
     // (a/b) / (c/d) = (a/gcd_ac)*(d/gcd_bd) / ((c/gcd_ac)*(b/gcd_bd))
     impl<T: Clone + Integer + NumAssign> DivAssign for Ratio<T> {
         fn div_assign(&mut self, other: Ratio<T>) {
+            if let Some(result) = self.fast_binary(&other, RatioOp::Div) {
+                *self = result;
+                return;
+            }
             let gcd_ac = self.numer.gcd(&other.numer);
             let gcd_bd = self.denom.gcd(&other.denom);
             self.numer /= gcd_ac.clone();
@@ -512,6 +534,10 @@ mod opassign {
     // a/b * c/d = (a/gcd_ad)*(c/gcd_bc) / ((d/gcd_ad)*(b/gcd_bc))
     impl<T: Clone + Integer + NumAssign> MulAssign for Ratio<T> {
         fn mul_assign(&mut self, other: Ratio<T>) {
+            if let Some(result) = self.fast_binary(&other, RatioOp::Mul) {
+                *self = result;
+                return;
+            }
             let gcd_ad = self.numer.gcd(&other.denom);
             let gcd_bc = self.denom.gcd(&other.numer);
             self.numer /= gcd_ad.clone();
@@ -539,6 +565,10 @@ mod opassign {
 
     impl<T: Clone + Integer + NumAssign> SubAssign for Ratio<T> {
         fn sub_assign(&mut self, other: Ratio<T>) {
+            if let Some(result) = self.fast_binary(&other, RatioOp::Sub) {
+                *self = result;
+                return;
+            }
             if self.denom == other.denom {
                 self.numer -= other.numer
             } else {
@@ -555,6 +585,10 @@ mod opassign {
     // a/b + c/1 = (a*1 + b*c) / (b*1) = (a + b*c) / b
     impl<T: Clone + Integer + NumAssign> AddAssign<T> for Ratio<T> {
         fn add_assign(&mut self, other: T) {
+            if let Some(result) = self.fast_scalar(&other, RatioOp::Add) {
+                *self = result;
+                return;
+            }
             self.numer += self.denom.clone() * other;
             self.reduce();
         }
@@ -562,6 +596,10 @@ mod opassign {
 
     impl<T: Clone + Integer + NumAssign> DivAssign<T> for Ratio<T> {
         fn div_assign(&mut self, other: T) {
+            if let Some(result) = self.fast_scalar(&other, RatioOp::Div) {
+                *self = result;
+                return;
+            }
             let gcd = self.numer.gcd(&other);
             self.numer /= gcd.clone();
             self.denom *= other / gcd;
@@ -571,6 +609,10 @@ mod opassign {
 
     impl<T: Clone + Integer + NumAssign> MulAssign<T> for Ratio<T> {
         fn mul_assign(&mut self, other: T) {
+            if let Some(result) = self.fast_scalar(&other, RatioOp::Mul) {
+                *self = result;
+                return;
+            }
             let gcd = self.denom.gcd(&other);
             self.denom /= gcd.clone();
             self.numer *= other / gcd;
@@ -589,42 +631,57 @@ mod opassign {
     // a/b - c/1 = (a*1 - b*c) / (b*1) = (a - b*c) / b
     impl<T: Clone + Integer + NumAssign> SubAssign<T> for Ratio<T> {
         fn sub_assign(&mut self, other: T) {
+            if let Some(result) = self.fast_scalar(&other, RatioOp::Sub) {
+                *self = result;
+                return;
+            }
             self.numer -= self.denom.clone() * other;
             self.reduce();
         }
     }
 
     macro_rules! forward_op_assign {
-        (impl $imp:ident, $method:ident) => {
+        (impl $imp:ident, $method:ident, $op:ident) => {
             impl<'a, T: Clone + Integer + NumAssign> $imp<&'a Ratio<T>> for Ratio<T> {
                 #[inline]
                 fn $method(&mut self, other: &Ratio<T>) {
-                    self.$method(other.clone())
+                    if let Some(result) = self.fast_binary(other, RatioOp::$op) {
+                        *self = result;
+                    } else {
+                        self.$method(other.clone())
+                    }
                 }
             }
             impl<'a, T: Clone + Integer + NumAssign> $imp<&'a T> for Ratio<T> {
                 #[inline]
                 fn $method(&mut self, other: &T) {
-                    self.$method(other.clone())
+                    if let Some(result) = self.fast_scalar(other, RatioOp::$op) {
+                        *self = result;
+                    } else {
+                        self.$method(other.clone())
+                    }
                 }
             }
         };
     }
 
-    forward_op_assign!(impl AddAssign, add_assign);
-    forward_op_assign!(impl DivAssign, div_assign);
-    forward_op_assign!(impl MulAssign, mul_assign);
-    forward_op_assign!(impl RemAssign, rem_assign);
-    forward_op_assign!(impl SubAssign, sub_assign);
+    forward_op_assign!(impl AddAssign, add_assign, Add);
+    forward_op_assign!(impl DivAssign, div_assign, Div);
+    forward_op_assign!(impl MulAssign, mul_assign, Mul);
+    forward_op_assign!(impl RemAssign, rem_assign, Rem);
+    forward_op_assign!(impl SubAssign, sub_assign, Sub);
 }
 
 macro_rules! forward_ref_ref_binop {
-    (impl $imp:ident, $method:ident) => {
+    (impl $imp:ident, $method:ident, $op:ident) => {
         impl<'a, 'b, T: Clone + Integer> $imp<&'b Ratio<T>> for &'a Ratio<T> {
             type Output = Ratio<T>;
 
             #[inline]
             fn $method(self, other: &'b Ratio<T>) -> Ratio<T> {
+                if let Some(result) = self.fast_binary(other, RatioOp::$op) {
+                    return result;
+                }
                 self.clone().$method(other.clone())
             }
         }
@@ -633,6 +690,9 @@ macro_rules! forward_ref_ref_binop {
 
             #[inline]
             fn $method(self, other: &'b T) -> Ratio<T> {
+                if let Some(result) = self.fast_scalar(other, RatioOp::$op) {
+                    return result;
+                }
                 self.clone().$method(other.clone())
             }
         }
@@ -640,7 +700,7 @@ macro_rules! forward_ref_ref_binop {
 }
 
 macro_rules! forward_ref_val_binop {
-    (impl $imp:ident, $method:ident) => {
+    (impl $imp:ident, $method:ident, $op:ident) => {
         impl<'a, T> $imp<Ratio<T>> for &'a Ratio<T>
         where
             T: Clone + Integer,
@@ -649,6 +709,9 @@ macro_rules! forward_ref_val_binop {
 
             #[inline]
             fn $method(self, other: Ratio<T>) -> Ratio<T> {
+                if let Some(result) = self.fast_binary(&other, RatioOp::$op) {
+                    return result;
+                }
                 self.clone().$method(other)
             }
         }
@@ -660,6 +723,9 @@ macro_rules! forward_ref_val_binop {
 
             #[inline]
             fn $method(self, other: T) -> Ratio<T> {
+                if let Some(result) = self.fast_scalar(&other, RatioOp::$op) {
+                    return result;
+                }
                 self.clone().$method(other)
             }
         }
@@ -667,7 +733,7 @@ macro_rules! forward_ref_val_binop {
 }
 
 macro_rules! forward_val_ref_binop {
-    (impl $imp:ident, $method:ident) => {
+    (impl $imp:ident, $method:ident, $op:ident) => {
         impl<'a, T> $imp<&'a Ratio<T>> for Ratio<T>
         where
             T: Clone + Integer,
@@ -676,6 +742,9 @@ macro_rules! forward_val_ref_binop {
 
             #[inline]
             fn $method(self, other: &Ratio<T>) -> Ratio<T> {
+                if let Some(result) = self.fast_binary(other, RatioOp::$op) {
+                    return result;
+                }
                 self.$method(other.clone())
             }
         }
@@ -687,6 +756,9 @@ macro_rules! forward_val_ref_binop {
 
             #[inline]
             fn $method(self, other: &T) -> Ratio<T> {
+                if let Some(result) = self.fast_scalar(other, RatioOp::$op) {
+                    return result;
+                }
                 self.$method(other.clone())
             }
         }
@@ -694,15 +766,15 @@ macro_rules! forward_val_ref_binop {
 }
 
 macro_rules! forward_all_binop {
-    (impl $imp:ident, $method:ident) => {
-        forward_ref_ref_binop!(impl $imp, $method);
-        forward_ref_val_binop!(impl $imp, $method);
-        forward_val_ref_binop!(impl $imp, $method);
+    (impl $imp:ident, $method:ident, $op:ident) => {
+        forward_ref_ref_binop!(impl $imp, $method, $op);
+        forward_ref_val_binop!(impl $imp, $method, $op);
+        forward_val_ref_binop!(impl $imp, $method, $op);
     };
 }
 
 // Arithmetic
-forward_all_binop!(impl Mul, mul);
+forward_all_binop!(impl Mul, mul, Mul);
 // a/b * c/d = (a/gcd_ad)*(c/gcd_bc) / ((d/gcd_ad)*(b/gcd_bc))
 impl<T> Mul<Ratio<T>> for Ratio<T>
 where
@@ -711,6 +783,9 @@ where
     type Output = Ratio<T>;
     #[inline]
     fn mul(self, rhs: Ratio<T>) -> Ratio<T> {
+        if let Some(result) = self.fast_binary(&rhs, RatioOp::Mul) {
+            return result;
+        }
         let gcd_ad = self.numer.gcd(&rhs.denom);
         let gcd_bc = self.denom.gcd(&rhs.numer);
         Ratio::new(
@@ -727,12 +802,15 @@ where
     type Output = Ratio<T>;
     #[inline]
     fn mul(self, rhs: T) -> Ratio<T> {
+        if let Some(result) = self.fast_scalar(&rhs, RatioOp::Mul) {
+            return result;
+        }
         let gcd = self.denom.gcd(&rhs);
         Ratio::new(self.numer * (rhs / gcd.clone()), self.denom / gcd)
     }
 }
 
-forward_all_binop!(impl Div, div);
+forward_all_binop!(impl Div, div, Div);
 // (a/b) / (c/d) = (a/gcd_ac)*(d/gcd_bd) / ((c/gcd_ac)*(b/gcd_bd))
 impl<T> Div<Ratio<T>> for Ratio<T>
 where
@@ -742,6 +820,9 @@ where
 
     #[inline]
     fn div(self, rhs: Ratio<T>) -> Ratio<T> {
+        if let Some(result) = self.fast_binary(&rhs, RatioOp::Div) {
+            return result;
+        }
         let gcd_ac = self.numer.gcd(&rhs.numer);
         let gcd_bd = self.denom.gcd(&rhs.denom);
         Ratio::new(
@@ -759,19 +840,25 @@ where
 
     #[inline]
     fn div(self, rhs: T) -> Ratio<T> {
+        if let Some(result) = self.fast_scalar(&rhs, RatioOp::Div) {
+            return result;
+        }
         let gcd = self.numer.gcd(&rhs);
         Ratio::new(self.numer / gcd.clone(), self.denom * (rhs / gcd))
     }
 }
 
 macro_rules! arith_impl {
-    (impl $imp:ident, $method:ident) => {
-        forward_all_binop!(impl $imp, $method);
+    (impl $imp:ident, $method:ident, $op:ident) => {
+        forward_all_binop!(impl $imp, $method, $op);
         // Abstracts a/b `op` c/d = (a*lcm/b `op` c*lcm/d)/lcm where lcm = lcm(b,d)
         impl<T: Clone + Integer> $imp<Ratio<T>> for Ratio<T> {
             type Output = Ratio<T>;
             #[inline]
             fn $method(self, rhs: Ratio<T>) -> Ratio<T> {
+                if let Some(result) = self.fast_binary(&rhs, RatioOp::$op) {
+                    return result;
+                }
                 if self.denom == rhs.denom {
                     return Ratio::new(self.numer.$method(rhs.numer), rhs.denom);
                 }
@@ -786,15 +873,18 @@ macro_rules! arith_impl {
             type Output = Ratio<T>;
             #[inline]
             fn $method(self, rhs: T) -> Ratio<T> {
+                if let Some(result) = self.fast_scalar(&rhs, RatioOp::$op) {
+                    return result;
+                }
                 Ratio::new(self.numer.$method(self.denom.clone() * rhs), self.denom)
             }
         }
     };
 }
 
-arith_impl!(impl Add, add);
-arith_impl!(impl Sub, sub);
-arith_impl!(impl Rem, rem);
+arith_impl!(impl Add, add, Add);
+arith_impl!(impl Sub, sub, Sub);
+arith_impl!(impl Rem, rem, Rem);
 
 // a/b * c/d = (a*c)/(b*d)
 impl<T> CheckedMul for Ratio<T>

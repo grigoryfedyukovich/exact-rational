@@ -282,6 +282,16 @@ macro_rules! common_integer_methods {
 }
 
 impl NumInteger for Integer {
+    fn ratio_arithmetic(
+        &self,
+        denominator: &Self,
+        other: &Self,
+        other_denominator: &Self,
+        op: num_integer::RatioOp,
+    ) -> Option<(Self, Self)> {
+        self.ratio_arithmetic(denominator, other, other_denominator, op)
+    }
+
     fn compare_positive_denominator_ratio(
         &self,
         denominator: &Self,
