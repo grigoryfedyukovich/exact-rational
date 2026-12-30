@@ -1,0 +1,15 @@
+[package]
+name = "exact-rational-alloc-consumer"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+num-bigint = { path = "../../compat/num-bigint", default-features = false }
+num-integer = { path = "../../compat/num-integer", default-features = false }
+num-rational = { path = "../../compat/num-rational", default-features = false, features = ["num-bigint"] }
+num-traits = { path = "../../compat/num-traits", default-features = false }

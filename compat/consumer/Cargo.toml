@@ -1,0 +1,19 @@
+[package]
+name = "safe-numeric-consumer"
+version = "0.2.0"
+publish = false
+rust-version = "1.100.1"
+edition = "2024"
+
+[dependencies]
+num-bigint = { path = "../num-bigint" }
+num-traits = { path = "../num-traits" }
+num-integer = { path = "../num-integer" }
+num-rational = { path = "../num-rational", default-features = false }
+
+[features]
+default = []
+ratio-alias = ["num-rational/num-bigint", "num-rational/num-bigint-std", "num-rational/std"]
+
+[lints.rust]
+unsafe_code = "forbid"
