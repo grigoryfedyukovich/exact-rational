@@ -473,6 +473,36 @@ pub fn gcd_lcm<T: Integer>(x: T, y: T) -> (T, T) {
     x.gcd_lcm(&y)
 }
 
+macro_rules! gcd_word {
+    ($name:ident, $word:ty) => {
+        #[inline]
+        fn $name(mut a: $word, mut b: $word) -> $word {
+            if a == 0 || b == 0 {
+                return a | b;
+            }
+
+            let common = (a | b).trailing_zeros();
+            a >>= a.trailing_zeros();
+            b >>= b.trailing_zeros();
+            while a != b {
+                if a > b {
+                    a -= b;
+                    a >>= a.trailing_zeros();
+                } else {
+                    b -= a;
+                    b >>= b.trailing_zeros();
+                }
+            }
+            a << common
+        }
+    };
+}
+
+gcd_word!(gcd_u32, u32);
+gcd_word!(gcd_u64, u64);
+gcd_word!(gcd_usize, usize);
+gcd_word!(gcd_u128, u128);
+
 macro_rules! impl_integer_for_isize {
     ($T:ty, $test_mod:ident) => {
         impl Integer for $T {
@@ -886,7 +916,7 @@ impl_integer_for_isize!(i128, test_integer_i128);
 impl_integer_for_isize!(isize, test_integer_isize);
 
 macro_rules! impl_integer_for_usize {
-    ($T:ty, $test_mod:ident) => {
+    ($T:ty, $gcd:ident, $test_mod:ident) => {
         impl Integer for $T {
             /// Unsigned integer division. Returns the same result as `div` (`/`).
             #[inline]
@@ -908,30 +938,7 @@ macro_rules! impl_integer_for_usize {
             /// Calculates the Greatest Common Divisor (GCD) of the number and `other`
             #[inline]
             fn gcd(&self, other: &Self) -> Self {
-                // Use Stein's algorithm
-                let mut m = *self;
-                let mut n = *other;
-                if m == 0 || n == 0 {
-                    return m | n;
-                }
-
-                // find common factors of 2
-                let shift = (m | n).trailing_zeros();
-
-                // divide n and m by 2 until odd
-                m >>= m.trailing_zeros();
-                n >>= n.trailing_zeros();
-
-                while m != n {
-                    if m > n {
-                        m -= n;
-                        m >>= m.trailing_zeros();
-                    } else {
-                        n -= m;
-                        n >>= n.trailing_zeros();
-                    }
-                }
-                m << shift
+                $gcd(*self as _, *other as _) as Self
             }
 
             #[inline]
@@ -1089,12 +1096,12 @@ macro_rules! impl_integer_for_usize {
     };
 }
 
-impl_integer_for_usize!(u8, test_integer_u8);
-impl_integer_for_usize!(u16, test_integer_u16);
-impl_integer_for_usize!(u32, test_integer_u32);
-impl_integer_for_usize!(u64, test_integer_u64);
-impl_integer_for_usize!(u128, test_integer_u128);
-impl_integer_for_usize!(usize, test_integer_usize);
+impl_integer_for_usize!(u8, gcd_u32, test_integer_u8);
+impl_integer_for_usize!(u16, gcd_u32, test_integer_u16);
+impl_integer_for_usize!(u32, gcd_u32, test_integer_u32);
+impl_integer_for_usize!(u64, gcd_u64, test_integer_u64);
+impl_integer_for_usize!(u128, gcd_u128, test_integer_u128);
+impl_integer_for_usize!(usize, gcd_usize, test_integer_usize);
 
 /// An iterator over binomial coefficients.
 pub struct IterBinomial<T> {
