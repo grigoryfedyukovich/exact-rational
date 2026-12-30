@@ -48,9 +48,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install pinned Rust toolchain
+      - name: Install minimum Rust toolchain
         if: matrix.toolchain == 'minimum'
-        run: rustup toolchain install --no-self-update
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo 'RUSTUP_TOOLCHAIN=1.100.1' >> "$GITHUB_ENV"
       - name: Install stable Rust toolchain
         if: matrix.toolchain == 'stable'
         run: |

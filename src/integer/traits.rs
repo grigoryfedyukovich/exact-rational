@@ -282,6 +282,15 @@ macro_rules! common_integer_methods {
 }
 
 impl NumInteger for Integer {
+    fn compare_positive_denominator_ratio(
+        &self,
+        denominator: &Self,
+        other: &Self,
+        other_denominator: &Self,
+    ) -> Option<core::cmp::Ordering> {
+        self.compare_positive_ratio(denominator, other, other_denominator)
+    }
+
     common_integer_methods!(Integer);
 
     fn div_floor(&self, rhs: &Self) -> Self {
@@ -302,6 +311,18 @@ impl NumInteger for Integer {
 }
 
 impl NumInteger for BigUint {
+    fn compare_positive_denominator_ratio(
+        &self,
+        denominator: &Self,
+        other: &Self,
+        other_denominator: &Self,
+    ) -> Option<core::cmp::Ordering> {
+        if denominator.is_zero() || other_denominator.is_zero() {
+            return None;
+        }
+        Some(self.compare_products(other_denominator, other, denominator))
+    }
+
     common_integer_methods!(BigUint);
 
     fn div_floor(&self, rhs: &Self) -> Self {

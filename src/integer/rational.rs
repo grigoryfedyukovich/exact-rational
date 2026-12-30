@@ -117,3 +117,54 @@ impl Rational {
         self.rounded(1)
     }
 }
+
+#[cfg(feature = "num-compat")]
+impl Integer {
+    // This also accepts unreduced ratios with positive denominators.
+    pub(super) fn compare_positive_ratio(
+        &self,
+        denominator: &Self,
+        other: &Self,
+        other_denominator: &Self,
+    ) -> Option<core::cmp::Ordering> {
+        use core::cmp::Ordering;
+        if !denominator.is_positive() || !other_denominator.is_positive() {
+            return None;
+        }
+        let sign = self.signum_i8().cmp(&other.signum_i8());
+        if sign != Ordering::Equal || self.is_zero() {
+            return Some(sign);
+        }
+        let ord = self
+            .mag
+            .compare_products(&other_denominator.mag, &other.mag, &denominator.mag);
+        Some(if self.negative { ord.reverse() } else { ord })
+    }
+}
+
+#[cfg(feature = "num-compat")]
+impl super::BigUint {
+    pub(super) fn compare_products(&self, b: &Self, c: &Self, d: &Self) -> core::cmp::Ordering {
+        if let (Some(a), Some(b), Some(c), Some(d)) =
+            (self.to_u128(), b.to_u128(), c.to_u128(), d.to_u128())
+            && let (Some(left), Some(right)) = (a.checked_mul(b), c.checked_mul(d))
+        {
+            // The two products are self*b and c*d.
+            return left.cmp(&right);
+        }
+        // Compare the same two products with exact leading-word bounds.
+        if self.is_zero() || b.is_zero() {
+            return if c.is_zero() || d.is_zero() {
+                core::cmp::Ordering::Equal
+            } else {
+                core::cmp::Ordering::Less
+            };
+        }
+        if c.is_zero() || d.is_zero() {
+            return core::cmp::Ordering::Greater;
+        }
+        crate::wide::bounded_order(self.words(), b.words(), c.words(), d.words()).unwrap_or_else(
+            || Nat::compare_products(&self.as_nat(), &b.as_nat(), &c.as_nat(), &d.as_nat()),
+        )
+    }
+}

@@ -206,20 +206,11 @@ impl Integer {
     }
 
     #[inline]
-    fn add_ref(&self, rhs: &Self) -> Self {
-        self.sum(rhs, false)
-    }
-    #[inline]
     pub fn sub<'a, R>(&'a self, rhs: R) -> Self
     where
         &'a Self: core::ops::Sub<R, Output = Self>,
     {
         self - rhs
-    }
-
-    #[inline]
-    fn sub_ref(&self, rhs: &Self) -> Self {
-        self.sum(rhs, true)
     }
 
     #[inline]
@@ -257,6 +248,21 @@ impl Integer {
             (Large(x), Small(y)) => Self::mixed_sum(a, x, *y, a == b),
             (Small(x), Large(y)) => Self::mixed_sum(b, y, *x, a == b),
         }
+    }
+
+    // A wide receiver can keep its allocation when the result has its sign.
+    fn sum_assign(&mut self, rhs: &Self, subtract: bool) {
+        if self.is_inline() {
+            *self = self.sum(rhs, subtract);
+            return;
+        }
+        let add = self.negative == (rhs.negative ^ subtract);
+        if !add && self.mag < rhs.mag {
+            *self = self.sum(rhs, subtract);
+            return;
+        }
+        self.mag.sum_assign(&rhs.mag, !add);
+        self.negative &= !self.mag.is_zero();
     }
 
     // A large magnitude is strictly larger than any inline operand.

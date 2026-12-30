@@ -117,16 +117,10 @@ impl Integer {
 
     /// Returns the nonnegative greatest common divisor. The GCD of two zeros is zero.
     pub fn gcd(&self, rhs: &Self) -> Self {
-        if self.is_zero() {
-            return rhs.abs();
+        Self {
+            negative: false,
+            mag: self.mag.gcd(&rhs.mag),
         }
-        if rhs.is_zero() {
-            return self.abs();
-        }
-        if let (Some(left), Some(right)) = (self.magnitude_u128(), rhs.magnitude_u128()) {
-            return Self::from_u128_parts(false, gcd::double(left, right));
-        }
-        Self::from_magnitude(false, gcd::gcd(&self.as_nat(), &rhs.as_nat()))
     }
 
     /// Returns the nonnegative least common multiple. A zero operand yields zero.

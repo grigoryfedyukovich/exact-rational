@@ -160,8 +160,57 @@ macro_rules! binary {
     };
 }
 pub(super) use binary;
-binary!(Integer, Add, add, AddAssign, add_assign, Integer::add_ref);
-binary!(Integer, Sub, sub, SubAssign, sub_assign, Integer::sub_ref);
+// Keep assignment and owned-left operations on the same in-place path.
+// A borrowed left operand still uses the allocation-minimal borrowed kernel.
+macro_rules! sum_ops {
+    ($ty:ident, $trait:ident, $method:ident, $assign:ident, $assign_method:ident, $subtract:expr) => {
+        impl ops::$trait<&$ty> for &$ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(self, rhs: &$ty) -> $ty {
+                self.sum(rhs, $subtract)
+            }
+        }
+        impl ops::$trait<$ty> for &$ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(self, rhs: $ty) -> $ty {
+                self.sum(&rhs, $subtract)
+            }
+        }
+        impl ops::$trait<&$ty> for $ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(mut self, rhs: &$ty) -> $ty {
+                self.sum_assign(rhs, $subtract);
+                self
+            }
+        }
+        impl ops::$trait for $ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(mut self, rhs: $ty) -> $ty {
+                self.sum_assign(&rhs, $subtract);
+                self
+            }
+        }
+        impl ops::$assign<&$ty> for $ty {
+            #[inline]
+            fn $assign_method(&mut self, rhs: &$ty) {
+                self.sum_assign(rhs, $subtract);
+            }
+        }
+        impl ops::$assign for $ty {
+            #[inline]
+            fn $assign_method(&mut self, rhs: $ty) {
+                self.sum_assign(&rhs, $subtract);
+            }
+        }
+    };
+}
+pub(super) use sum_ops;
+sum_ops!(Integer, Add, add, AddAssign, add_assign, false);
+sum_ops!(Integer, Sub, sub, SubAssign, sub_assign, true);
 binary!(Integer, Mul, mul, MulAssign, mul_assign, Integer::mul_ref);
 binary!(
     Integer,

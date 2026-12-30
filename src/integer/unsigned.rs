@@ -1,6 +1,6 @@
 use super::{
     BigUint, Integer, Mag, OutOfRange, View,
-    ops::{TryFromBigIntError, binary},
+    ops::{TryFromBigIntError, binary, sum_ops},
 };
 use crate::{
     Nat, gcd,
@@ -126,8 +126,30 @@ impl BigUint {
     }
 
     #[inline]
-    fn add_ref(&self, rhs: &Self) -> Self {
-        Integer::sum_parts(self, false, rhs, false).mag
+    fn sum(&self, rhs: &Self, subtract: bool) -> Self {
+        if subtract {
+            self.checked_sub(rhs)
+                .expect("unsigned subtraction would be negative")
+        } else {
+            Integer::sum_parts(self, false, rhs, false).mag
+        }
+    }
+    pub(super) fn sum_assign(&mut self, rhs: &Self, subtract: bool) {
+        if subtract && *self < *rhs {
+            panic!("unsigned subtraction would be negative");
+        }
+        let Mag::Large(n) = &mut self.0 else {
+            *self = self.sum(rhs, subtract);
+            return;
+        };
+        if subtract {
+            n.sub_assign_words(rhs.words());
+            if let Some(value) = n.to_u128() {
+                *self = Self::small(value);
+            }
+        } else {
+            n.add_assign_words(rhs.words());
+        }
     }
     pub fn checked_sub(&self, rhs: &Self) -> Option<Self> {
         let result = Integer::sum_parts(self, false, rhs, true);
@@ -140,11 +162,6 @@ impl BigUint {
         self - rhs
     }
 
-    #[inline]
-    fn sub_ref(&self, rhs: &Self) -> Self {
-        self.checked_sub(rhs)
-            .expect("unsigned subtraction would be negative")
-    }
     pub fn mul<'a, R>(&'a self, rhs: R) -> Self
     where
         &'a Self: core::ops::Mul<R, Output = Self>,
@@ -216,8 +233,19 @@ impl BigUint {
         Some(Self::from_division(r))
     }
     pub fn gcd(&self, rhs: &Self) -> Self {
-        match (self.to_u128(), rhs.to_u128()) {
-            (Some(a), Some(b)) => Self::small(gcd::double(a, b)),
+        match (self.view(), rhs.view()) {
+            (View::Small(a), View::Small(b)) => Self::small(gcd::double(a, b)),
+            (View::Large(a), View::Small(b)) | (View::Small(b), View::Large(a))
+                if b <= u64::MAX as u128 =>
+            {
+                if b == 0 {
+                    return Self::from_nat(a.clone());
+                }
+                if b == 1 {
+                    return Self::ONE;
+                }
+                Self::from(gcd::word(b as u64, a.rem_word(b as u64)))
+            }
             _ => Self::from_nat(gcd::gcd(&self.as_nat(), &rhs.as_nat())),
         }
     }
@@ -325,8 +353,8 @@ impl TryFrom<BigUint> for u128 {
         Self::try_from(&v).map_err(|_| TryFromBigIntError::new(v))
     }
 }
-binary!(BigUint, Add, add, AddAssign, add_assign, BigUint::add_ref);
-binary!(BigUint, Sub, sub, SubAssign, sub_assign, BigUint::sub_ref);
+sum_ops!(BigUint, Add, add, AddAssign, add_assign, false);
+sum_ops!(BigUint, Sub, sub, SubAssign, sub_assign, true);
 binary!(BigUint, Mul, mul, MulAssign, mul_assign, BigUint::mul_ref);
 binary!(
     BigUint,

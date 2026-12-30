@@ -107,24 +107,44 @@ impl Nat {
         Self(sum)
     }
 
-    pub(crate) fn sub(&self, rhs: &Self) -> Self {
-        assert!(self.0.len() >= rhs.0.len(), "negative natural difference");
-        let mut difference = self.clone();
-        let mut borrow = false;
-        for (word, &right) in difference.0.iter_mut().zip(&rhs.0) {
-            let (next, first_borrow) = word.overflowing_sub(right);
-            let (next, second_borrow) = next.overflowing_sub(u64::from(borrow));
-            *word = next;
-            borrow = first_borrow || second_borrow;
+    // Add a canonical magnitude using this allocation as the destination.
+    pub(crate) fn add_assign_words(&mut self, rhs: &[u64]) {
+        self.0.resize(self.0.len().max(rhs.len()), 0);
+        let mut carry = false;
+        for (word, &right) in self.0.iter_mut().zip(rhs) {
+            (*word, carry) = word.carrying_add(right, carry);
         }
-        for word in &mut difference.0[rhs.0.len()..] {
+        for word in &mut self.0[rhs.len()..] {
+            if !carry {
+                break;
+            }
+            (*word, carry) = word.overflowing_add(1);
+        }
+        if carry {
+            self.0.push(1);
+        }
+    }
+
+    // The caller establishes self >= rhs. Restore the canonical word count.
+    pub(crate) fn sub_assign_words(&mut self, rhs: &[u64]) {
+        assert!(self.0.len() >= rhs.len(), "negative natural difference");
+        let mut borrow = false;
+        for (word, &right) in self.0.iter_mut().zip(rhs) {
+            (*word, borrow) = word.borrowing_sub(right, borrow);
+        }
+        for word in &mut self.0[rhs.len()..] {
             if !borrow {
                 break;
             }
             (*word, borrow) = word.overflowing_sub(1);
         }
         assert!(!borrow, "negative natural difference");
-        difference.normalize();
+        self.normalize();
+    }
+
+    pub(crate) fn sub(&self, rhs: &Self) -> Self {
+        let mut difference = self.clone();
+        difference.sub_assign_words(&rhs.0);
         difference
     }
 

@@ -25,12 +25,12 @@
 extern crate std;
 
 use core::cmp;
+use core::error::Error;
 use core::fmt;
 use core::fmt::{Binary, Display, Formatter, LowerExp, LowerHex, Octal, UpperExp, UpperHex};
 use core::hash::{Hash, Hasher};
 use core::ops::{Add, Div, Mul, Neg, Rem, ShlAssign, Sub};
 use core::str::FromStr;
-use core::error::Error;
 
 #[cfg(feature = "num-bigint")]
 use num_bigint::{BigInt, BigUint, Sign, ToBigInt};
@@ -155,10 +155,10 @@ impl<T: Clone + Integer> Ratio<T> {
         }
 
         // self.numer /= g;
-        replace_with(&mut self.numer, |x| x / g.clone());
-
-        // self.denom /= g;
-        replace_with(&mut self.denom, |x| x / g);
+        if !g.is_one() {
+            replace_with(&mut self.numer, |x| x / g.clone());
+            replace_with(&mut self.denom, |x| x / g);
+        }
 
         // keep denom positive!
         if self.denom < T::zero() {
@@ -361,6 +361,13 @@ impl<T: Clone + Integer> Ord for Ratio<T> {
             } else {
                 ord.reverse()
             };
+        }
+
+        if let Some(order) =
+            self.numer
+                .compare_positive_denominator_ratio(&self.denom, &other.numer, &other.denom)
+        {
+            return order;
         }
 
         // Unfortunately, we don't have CheckedMul to try.  That could sometimes avoid all the
@@ -1556,9 +1563,9 @@ fn ratio_to_f64<T: Bits + Clone + Integer + Signed + ShlAssign<usize> + ToPrimit
     numer: T,
     denom: T,
 ) -> f64 {
-
     assert_eq!(
-        f64::RADIX, 2,
+        f64::RADIX,
+        2,
         "only floating point implementations with radix 2 are supported"
     );
 
@@ -1646,9 +1653,9 @@ fn ratio_to_f64<T: Bits + Clone + Integer + Signed + ShlAssign<usize> + ToPrimit
 /// Multiply `x` by 2 to the power of `exp`. Returns an accurate result even if `2^exp` is not
 /// representable.
 fn ldexp(x: f64, exp: i32) -> f64 {
-
     assert_eq!(
-        f64::RADIX, 2,
+        f64::RADIX,
+        2,
         "only floating point implementations with radix 2 are supported"
     );
 

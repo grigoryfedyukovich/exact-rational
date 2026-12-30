@@ -31,6 +31,19 @@ pub use crate::average::Average;
 pub use crate::average::{average_ceil, average_floor};
 
 pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
+    /// Optional exact comparison of two ratios with positive denominators.
+    /// Implementations return `None` for unsupported inputs; callers retain
+    /// the generic division-based comparison. Unreduced inputs are permitted.
+    #[doc(hidden)]
+    fn compare_positive_denominator_ratio(
+        &self,
+        _denominator: &Self,
+        _other: &Self,
+        _other_denominator: &Self,
+    ) -> Option<core::cmp::Ordering> {
+        None
+    }
+
     /// Floored integer division.
     ///
     /// # Examples

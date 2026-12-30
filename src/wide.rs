@@ -168,7 +168,7 @@ fn top(x: &[u64]) -> (u64, usize) {
 
 // Compare disjoint enclosures using only the leading words. Overlapping
 // enclosures must be resolved with an exact comparison.
-fn bounded_order(a: &[u64], b: &[u64], c: &[u64], d: &[u64]) -> Option<Ordering> {
+pub(crate) fn bounded_order(a: &[u64], b: &[u64], c: &[u64], d: &[u64]) -> Option<Ordering> {
     let (x, i) = top(a);
     let (y, j) = top(b);
     let (z, k) = top(c);

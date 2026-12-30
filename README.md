@@ -27,7 +27,7 @@ Use Rust **1.100.1** or later. For development with a sibling checkout, add the 
 exact-rational = { path = "../exact-rational" }
 ```
 
-For a Git dependency, use `exact-rational = { git = "https://github.com/grigoryfedyukovich/exact-rational.git", tag = "v0.2.0" }`.
+For a Git dependency, pin a published tag. For example, use `exact-rational = { git = "https://github.com/grigoryfedyukovich/exact-rational.git", tag = "v0.2.0" }`.
 
 ```rust
 use exact_rational::{Integer, Rational};
