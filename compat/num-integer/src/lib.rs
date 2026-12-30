@@ -477,23 +477,30 @@ macro_rules! gcd_word {
     ($name:ident, $word:ty) => {
         #[inline]
         fn $name(mut a: $word, mut b: $word) -> $word {
-            if a == 0 || b == 0 {
-                return a | b;
+            match a.min(b) {
+                0 => return a | b,
+                1 => return 1,
+                _ => {}
             }
 
             let common = (a | b).trailing_zeros();
             a >>= a.trailing_zeros();
             b >>= b.trailing_zeros();
-            while a != b {
-                if a > b {
-                    a -= b;
-                    a >>= a.trailing_zeros();
-                } else {
-                    b -= a;
-                    b >>= b.trailing_zeros();
+            loop {
+                let difference = a.wrapping_sub(b);
+                if difference == 0 {
+                    return a << common;
                 }
+                // The difference and its negation have the same trailing zeros.
+                let shift = difference.trailing_zeros();
+                let magnitude = if a < b {
+                    difference.wrapping_neg()
+                } else {
+                    difference
+                };
+                b = a.min(b);
+                a = magnitude >> shift;
             }
-            a << common
         }
     };
 }
