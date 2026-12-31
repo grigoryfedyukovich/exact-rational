@@ -155,16 +155,14 @@ fn right_shift_amount(amount: impl TryInto<u128>) -> usize {
 }
 
 macro_rules! primitive_shift {
-    ($big:ty, $primitive:ty, $op:ident, $method:ident, $assign:ident, $assign_method:ident, $shift:expr) => {
+    ($big:ty, $primitive:ty, $op:ident, $method:ident, $assign:ident, $assign_method:ident, $shift:ident, $shift_assign:ident, $convert:expr) => {
         impl ops::$op<$primitive> for $big {
             type Output = $big;
 
             #[inline]
-            fn $method(self, amount: $primitive) -> $big {
-                if amount == 0 {
-                    return self;
-                }
-                ops::$op::$method(&self, amount)
+            fn $method(mut self, amount: $primitive) -> $big {
+                ops::$assign::$assign_method(&mut self, amount);
+                self
             }
         }
 
@@ -182,7 +180,7 @@ macro_rules! primitive_shift {
 
             #[inline]
             fn $method(self, amount: $primitive) -> $big {
-                ($shift)(self, amount)
+                self.$shift(($convert)(self, amount))
             }
         }
 
@@ -198,9 +196,8 @@ macro_rules! primitive_shift {
         impl ops::$assign<$primitive> for $big {
             #[inline]
             fn $assign_method(&mut self, amount: $primitive) {
-                if amount != 0 {
-                    *self = ops::$op::$method(&*self, amount);
-                }
+                let amount = ($convert)(self, amount);
+                self.$shift_assign(amount);
             }
         }
 
@@ -217,9 +214,9 @@ macro_rules! primitive_shift_for {
     ($big:ty; $($primitive:ty),+ $(,)?) => {
         $(
             primitive_shift!($big, $primitive, Shl, shl, ShlAssign, shl_assign,
-                |n: &$big, amount| n.shl_bits(left_shift_amount(amount, n.is_zero())));
+                shl_bits, shl_assign_bits, |n: &$big, amount| left_shift_amount(amount, n.is_zero()));
             primitive_shift!($big, $primitive, Shr, shr, ShrAssign, shr_assign,
-                |n: &$big, amount| n.shr_bits(right_shift_amount(amount)));
+                shr_bits, shr_assign_bits, |_: &$big, amount| right_shift_amount(amount));
         )+
     };
 }

@@ -160,6 +160,61 @@ macro_rules! binary {
     };
 }
 pub(super) use binary;
+
+macro_rules! commutative_ops {
+    ($ty:ident, $trait:ident, $method:ident, $assign:ident, $assign_method:ident, $borrowed:expr, $in_place:expr) => {
+        impl ops::$trait<&$ty> for &$ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(self, rhs: &$ty) -> $ty {
+                ($borrowed)(self, rhs)
+            }
+        }
+        impl ops::$trait<$ty> for &$ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(self, rhs: $ty) -> $ty {
+                rhs.$method(self)
+            }
+        }
+        impl ops::$trait<&$ty> for $ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(mut self, rhs: &$ty) -> $ty {
+                ($in_place)(&mut self, rhs);
+                self
+            }
+        }
+        impl ops::$trait for $ty {
+            type Output = $ty;
+            #[inline]
+            fn $method(self, rhs: $ty) -> $ty {
+                if self.is_inline() && !rhs.is_inline() {
+                    rhs.$method(&self)
+                } else {
+                    self.$method(&rhs)
+                }
+            }
+        }
+        impl ops::$assign<&$ty> for $ty {
+            #[inline]
+            fn $assign_method(&mut self, rhs: &$ty) {
+                ($in_place)(self, rhs);
+            }
+        }
+        impl ops::$assign for $ty {
+            #[inline]
+            fn $assign_method(&mut self, mut rhs: $ty) {
+                if self.is_inline() && !rhs.is_inline() {
+                    core::mem::swap(self, &mut rhs);
+                }
+                ($in_place)(self, &rhs);
+            }
+        }
+    };
+}
+pub(super) use commutative_ops;
+
 // Keep assignment and owned-left operations on the same in-place path.
 // A borrowed left operand still uses the allocation-minimal borrowed kernel.
 macro_rules! sum_ops {
@@ -211,7 +266,15 @@ macro_rules! sum_ops {
 pub(super) use sum_ops;
 sum_ops!(Integer, Add, add, AddAssign, add_assign, false);
 sum_ops!(Integer, Sub, sub, SubAssign, sub_assign, true);
-binary!(Integer, Mul, mul, MulAssign, mul_assign, Integer::mul_ref);
+commutative_ops!(
+    Integer,
+    Mul,
+    mul,
+    MulAssign,
+    mul_assign,
+    Integer::mul_ref,
+    Integer::mul_assign_ref
+);
 binary!(
     Integer,
     Div,

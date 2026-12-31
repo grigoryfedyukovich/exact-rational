@@ -10,4 +10,4 @@ The numeric compatibility layer dispatches comparisons to the exact integer cros
 
 Large integer products use schoolbook multiplication, Karatsuba, or three-way Toom–Cook according to size and operand balance. Recursive division estimates quotients from normalized blocks and corrects the estimates with exact arithmetic. GCD uses binary GCD at native widths and batched Euclidean steps for larger operands. These algorithms use safe Rust and the standard `core` and `alloc` libraries.
 
-Operations that grow a value can allocate. Bound operand sizes, exponents, and shifts before evaluating expressions from untrusted inputs. Persist explicit numeric parts or text when a stable representation is needed.
+Owned word multiplication, shifts, unsigned bitwise operations, and clone-from can reuse limb buffers when capacity permits. A result that needs more capacity can use the borrowed kernel instead. Operations that grow a value can allocate. Bound operand sizes, exponents, and shifts before evaluating expressions from untrusted inputs. Persist explicit numeric parts or text when a stable representation is needed.

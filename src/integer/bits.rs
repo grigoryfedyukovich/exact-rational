@@ -1,4 +1,4 @@
-use super::{BigUint, Integer};
+use super::{BigUint, Integer, Mag};
 use alloc::{vec, vec::Vec};
 use core::ops;
 
@@ -61,10 +61,7 @@ impl Integer {
                 mag: mag.clone(),
             };
         }
-        let bits = usize::try_from(mag.bits())
-            .unwrap()
-            .checked_add(amount)
-            .expect("integer bit length overflow");
+        let bits = shifted_bit_length(usize::try_from(mag.bits()).unwrap(), amount);
         if bits <= u128::BITS as usize {
             return Self::from_u128_parts(negative, mag.to_u128().unwrap() << amount);
         }
@@ -89,6 +86,10 @@ impl Integer {
             }
             Self::from_words_le(negative, output)
         })
+    }
+
+    pub(super) fn shl_assign_bits(&mut self, amount: usize) {
+        self.mag.shl_assign_bits(amount);
     }
 
     /// Divides by a power of two, rounding toward negative infinity.
@@ -117,9 +118,7 @@ impl Integer {
         mag.with_words_le(|words| {
             let (discarded, retained) = words.split_at(amount / WORD_BITS);
             let shift = amount % WORD_BITS;
-            let mut carry = negative
-                && ((retained[0].trailing_zeros() as usize) < shift
-                    || discarded.iter().any(|&word| word != 0));
+            let round_up = negative && discarded_bits(discarded, retained[0], shift);
             let mut output = Vec::with_capacity(retained.len());
             if shift == 0 {
                 output.extend_from_slice(retained);
@@ -131,17 +130,15 @@ impl Integer {
                     output.push((low >> shift) | (high << (WORD_BITS - shift)));
                 }
             }
-            for word in &mut output {
-                if !carry {
-                    break;
-                }
-                (*word, carry) = word.overflowing_add(1);
-            }
-            if carry {
-                output.push(1);
+            if round_up {
+                increment_words(&mut output);
             }
             Self::from_words_le(negative, output)
         })
+    }
+
+    pub(super) fn shr_assign_bits(&mut self, amount: usize) {
+        self.mag.shr_assign_magnitude(amount, self.negative);
     }
 
     fn bitwise(
@@ -218,6 +215,102 @@ impl Integer {
         }
         Self::from_words_le(negative, out)
     }
+}
+
+impl BigUint {
+    pub(super) fn shl_assign_bits(&mut self, amount: usize) {
+        if amount == 0 {
+            return;
+        }
+        let Mag::Large(value) = &mut self.0 else {
+            *self = self.shl_bits(amount);
+            return;
+        };
+        let bits = shifted_bit_length(value.bits(), amount);
+        let output_len = bits.div_ceil(WORD_BITS);
+        let words = &mut value.0;
+        if output_len > words.capacity() {
+            *self = self.shl_bits(amount);
+            return;
+        }
+        let len = words.len();
+        let whole_words = amount / WORD_BITS;
+        let shift = amount % WORD_BITS;
+        words.resize(output_len, 0);
+        if whole_words != 0 {
+            words.copy_within(..len, whole_words);
+            words[..whole_words].fill(0);
+        }
+        if shift != 0 {
+            let mut carry = 0;
+            for word in &mut words[whole_words..] {
+                let next = *word >> (WORD_BITS - shift);
+                *word = (*word << shift) | carry;
+                carry = next;
+            }
+        }
+    }
+
+    pub(super) fn shr_assign_bits(&mut self, amount: usize) {
+        self.shr_assign_magnitude(amount, false);
+    }
+
+    fn shr_assign_magnitude(&mut self, amount: usize, negative: bool) {
+        if amount == 0 {
+            return;
+        }
+        let Mag::Large(value) = &mut self.0 else {
+            *self = Integer::shr_magnitude(self, negative, amount).mag;
+            return;
+        };
+        if amount >= value.bits() {
+            *self = Self::from(u64::from(negative));
+            return;
+        }
+        let words = &mut value.0;
+        let whole_words = amount / WORD_BITS;
+        let shift = amount % WORD_BITS;
+        let round_up = negative && discarded_bits(&words[..whole_words], words[whole_words], shift);
+        let retained = words.len() - whole_words;
+        if shift == 0 {
+            words.copy_within(whole_words.., 0);
+        } else {
+            // Move from low to high so that both source words are still available.
+            for i in whole_words..words.len() - 1 {
+                words[i - whole_words] =
+                    (words[i] >> shift) | (words[i + 1] << (WORD_BITS - shift));
+            }
+            words[retained - 1] = words[words.len() - 1] >> shift;
+        }
+        words.truncate(retained);
+        if round_up {
+            increment_words(words);
+        }
+        value.normalize();
+        if let Some(inline) = value.to_u128() {
+            *self = Self::small(inline);
+        }
+    }
+}
+
+fn shifted_bit_length(bits: usize, amount: usize) -> usize {
+    bits.checked_add(amount)
+        .expect("integer bit length overflow")
+}
+
+fn discarded_bits(words: &[u64], next_word: u64, bits: usize) -> bool {
+    (next_word.trailing_zeros() as usize) < bits || words.iter().any(|&word| word != 0)
+}
+
+fn increment_words(words: &mut Vec<u64>) {
+    for word in &mut *words {
+        let (next, carry) = word.overflowing_add(1);
+        *word = next;
+        if !carry {
+            return;
+        }
+    }
+    words.push(1);
 }
 
 fn sign_word(negative: bool) -> u64 {

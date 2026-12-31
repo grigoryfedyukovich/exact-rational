@@ -36,7 +36,7 @@ mod rational;
 /// assert_eq!(&z / &d, Z::from(-2));
 /// assert_eq!((&Z::ONE << 140usize).bits(), 141);
 /// ```
-#[derive(Clone, Eq, PartialEq, Hash)]
+#[derive(Eq, PartialEq, Hash)]
 pub struct Integer {
     negative: bool,
     mag: BigUint,
@@ -44,7 +44,7 @@ pub struct Integer {
 
 /// An unsigned integer. A signed integer owns one of these, so borrowing its
 /// magnitude is constant time and does not allocate.
-#[derive(Clone, Eq, PartialEq, Hash)]
+#[derive(Eq, PartialEq, Hash)]
 pub struct BigUint(Mag);
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -59,6 +59,33 @@ enum View<'a> {
     Large(&'a Nat),
 }
 use View::{Large, Small};
+
+impl Clone for Integer {
+    fn clone(&self) -> Self {
+        Self {
+            negative: self.negative,
+            mag: self.mag.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.mag.clone_from(&source.mag);
+        self.negative = source.negative;
+    }
+}
+
+impl Clone for BigUint {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        match (&mut self.0, &source.0) {
+            (Mag::Large(target), Mag::Large(source)) => target.0.clone_from(&source.0),
+            (target, source) => *target = source.clone(),
+        }
+    }
+}
 
 impl Integer {
     pub const ZERO: Self = Self::from_u128_parts(false, 0);
@@ -302,6 +329,11 @@ impl Integer {
     fn mul_ref(&self, rhs: &Self) -> Self {
         let negative = self.is_negative() ^ rhs.is_negative();
         Self::product_parts(&self.mag, &rhs.mag, negative)
+    }
+    fn mul_assign_ref(&mut self, rhs: &Self) {
+        let negative = self.negative ^ rhs.negative;
+        self.mag.mul_assign_ref(&rhs.mag);
+        self.negative = negative && !self.mag.is_zero();
     }
     fn product_parts(left: &BigUint, right: &BigUint, negative: bool) -> Self {
         let value = match (&left.view(), &right.view()) {

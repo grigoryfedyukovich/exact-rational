@@ -1,6 +1,6 @@
 use super::{
     BigUint, Integer, Mag, OutOfRange, View,
-    ops::{TryFromBigIntError, binary, sum_ops},
+    ops::{TryFromBigIntError, binary, commutative_ops, sum_ops},
 };
 use crate::{
     Nat, gcd,
@@ -173,6 +173,24 @@ impl BigUint {
     fn mul_ref(&self, rhs: &Self) -> Self {
         Integer::product_parts(self, rhs, false).mag
     }
+    pub(super) fn mul_assign_ref(&mut self, rhs: &Self) {
+        if let (Mag::Large(value), Some(multiplier)) = (&mut self.0, rhs.to_u64()) {
+            match multiplier {
+                0 => *self = Self::ZERO,
+                1 => (),
+                _ if value.0.len() == value.0.capacity()
+                    && u128::from(*value.0.last().unwrap()) * u128::from(multiplier)
+                        > u128::from(u64::MAX) =>
+                {
+                    // A carry is guaranteed, so produce it in a single result allocation.
+                    *value = value.mul_word(multiplier);
+                }
+                _ => value.mul_add_word(multiplier, 0),
+            }
+        } else {
+            *self = self.mul_ref(rhs);
+        }
+    }
     #[inline]
     fn from_division(magnitude: Magnitude) -> Self {
         match magnitude {
@@ -289,6 +307,32 @@ impl BigUint {
         }
         Self::from_words_le(out)
     }
+
+    fn combine_assign(&mut self, rhs: &Self, op: impl Fn(u64, u64) -> u64) {
+        let Mag::Large(value) = &mut self.0 else {
+            *self = self.combine(rhs, op);
+            return;
+        };
+        let right = rhs.words();
+        let retain_tail = op(u64::MAX, 0) != 0;
+        if retain_tail && right.len() > value.0.capacity() {
+            *self = self.combine(rhs, op);
+            return;
+        }
+        let overlap = value.0.len().min(right.len());
+        for (left, &right) in value.0.iter_mut().zip(right) {
+            *left = op(*left, right);
+        }
+        if retain_tail {
+            value.0.extend_from_slice(&right[overlap..]);
+        } else {
+            value.0.truncate(overlap);
+        }
+        value.normalize();
+        if let Some(inline) = value.to_u128() {
+            *self = Self::small(inline);
+        }
+    }
 }
 impl Ord for BigUint {
     fn cmp(&self, rhs: &Self) -> Ordering {
@@ -360,7 +404,15 @@ impl TryFrom<BigUint> for u128 {
 }
 sum_ops!(BigUint, Add, add, AddAssign, add_assign, false);
 sum_ops!(BigUint, Sub, sub, SubAssign, sub_assign, true);
-binary!(BigUint, Mul, mul, MulAssign, mul_assign, BigUint::mul_ref);
+commutative_ops!(
+    BigUint,
+    Mul,
+    mul,
+    MulAssign,
+    mul_assign,
+    BigUint::mul_ref,
+    BigUint::mul_assign_ref
+);
 binary!(
     BigUint,
     Div,
@@ -377,29 +429,32 @@ binary!(
     rem_assign,
     |x: &BigUint, y: &BigUint| x.checked_rem(y).expect("unsigned remainder by zero")
 );
-binary!(
+commutative_ops!(
     BigUint,
     BitAnd,
     bitand,
     BitAndAssign,
     bitand_assign,
-    |x: &BigUint, y: &BigUint| x.combine(y, |a, b| a & b)
+    |x: &BigUint, y: &BigUint| x.combine(y, |a, b| a & b),
+    |x: &mut BigUint, y: &BigUint| x.combine_assign(y, |a, b| a & b)
 );
-binary!(
+commutative_ops!(
     BigUint,
     BitOr,
     bitor,
     BitOrAssign,
     bitor_assign,
-    |x: &BigUint, y: &BigUint| x.combine(y, |a, b| a | b)
+    |x: &BigUint, y: &BigUint| x.combine(y, |a, b| a | b),
+    |x: &mut BigUint, y: &BigUint| x.combine_assign(y, |a, b| a | b)
 );
-binary!(
+commutative_ops!(
     BigUint,
     BitXor,
     bitxor,
     BitXorAssign,
     bitxor_assign,
-    |x: &BigUint, y: &BigUint| x.combine(y, |a, b| a ^ b)
+    |x: &BigUint, y: &BigUint| x.combine(y, |a, b| a ^ b),
+    |x: &mut BigUint, y: &BigUint| x.combine_assign(y, |a, b| a ^ b)
 );
 impl<T> iter::Sum<T> for BigUint
 where

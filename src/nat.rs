@@ -13,7 +13,7 @@ const DECIMAL_DIGITS: usize = 19;
 const DECIMAL_RADIX: u64 = 10u64.pow(DECIMAL_DIGITS as u32);
 
 impl Nat {
-    fn normalize(&mut self) {
+    pub(crate) fn normalize(&mut self) {
         while self.0.last() == Some(&0) {
             self.0.pop();
         }
@@ -205,14 +205,23 @@ impl Nat {
     }
 
     pub(crate) fn mul_word(&self, multiplier: u64) -> Self {
-        if multiplier == 0 {
-            return Self(Vec::new());
+        match multiplier {
+            0 => Self(Vec::new()),
+            1 => self.clone(),
+            _ => {
+                let mut carry = 0;
+                let mut words = Vec::with_capacity(self.0.len() + 1);
+                words.extend(self.0.iter().map(|&word| {
+                    let product = u128::from(word) * u128::from(multiplier) + u128::from(carry);
+                    carry = (product >> WORD_BITS) as u64;
+                    product as u64
+                }));
+                if carry != 0 {
+                    words.push(carry);
+                }
+                Self(words)
+            }
         }
-        let mut product = self.clone();
-        if multiplier != 1 {
-            product.mul_add_word(multiplier, 0);
-        }
-        product
     }
 
     pub(crate) fn div_word_in_place(&mut self, divisor: u64) -> u64 {
