@@ -511,7 +511,7 @@ gcd_word!(gcd_usize, usize);
 gcd_word!(gcd_u128, u128);
 
 macro_rules! impl_integer_for_isize {
-    ($T:ty, $test_mod:ident) => {
+    ($T:ty, $gcd:ident, $test_mod:ident) => {
         impl Integer for $T {
             /// Floored integer division
             #[inline]
@@ -566,46 +566,13 @@ macro_rules! impl_integer_for_isize {
             /// `other`. The result is always non-negative.
             #[inline]
             fn gcd(&self, other: &Self) -> Self {
-                // Use Stein's algorithm
-                let mut m = *self;
-                let mut n = *other;
-                if m == 0 || n == 0 {
-                    return (m | n).abs();
+                if *self == Self::MIN || *other == Self::MIN {
+                    // MIN is a power of two in magnitude. Keep abs's overflow behavior
+                    // when the result is itself too large for the signed type.
+                    let common = (*self | *other).trailing_zeros();
+                    return ((1 as Self) << common).abs();
                 }
-
-                // find common factors of 2
-                let shift = (m | n).trailing_zeros();
-
-                // The algorithm needs positive numbers, but the minimum value
-                // can't be represented as a positive one.
-                // It's also a power of two, so the gcd can be
-                // calculated by bitshifting in that case
-
-                // Assuming two's complement, the number created by the shift
-                // is positive for all numbers except gcd = abs(min value)
-                // The call to .abs() causes a panic in debug mode
-                if m == Self::MIN || n == Self::MIN {
-                    return (1 << shift).abs();
-                }
-
-                // guaranteed to be positive now, rest like unsigned algorithm
-                m = m.abs();
-                n = n.abs();
-
-                // divide n and m by 2 until odd
-                m >>= m.trailing_zeros();
-                n >>= n.trailing_zeros();
-
-                while m != n {
-                    if m > n {
-                        m -= n;
-                        m >>= m.trailing_zeros();
-                    } else {
-                        n -= m;
-                        n >>= n.trailing_zeros();
-                    }
-                }
-                m << shift
+                $gcd(self.unsigned_abs() as _, other.unsigned_abs() as _) as Self
             }
 
             #[inline]
@@ -915,12 +882,12 @@ macro_rules! impl_integer_for_isize {
     };
 }
 
-impl_integer_for_isize!(i8, test_integer_i8);
-impl_integer_for_isize!(i16, test_integer_i16);
-impl_integer_for_isize!(i32, test_integer_i32);
-impl_integer_for_isize!(i64, test_integer_i64);
-impl_integer_for_isize!(i128, test_integer_i128);
-impl_integer_for_isize!(isize, test_integer_isize);
+impl_integer_for_isize!(i8, gcd_u32, test_integer_i8);
+impl_integer_for_isize!(i16, gcd_u32, test_integer_i16);
+impl_integer_for_isize!(i32, gcd_u32, test_integer_i32);
+impl_integer_for_isize!(i64, gcd_u64, test_integer_i64);
+impl_integer_for_isize!(i128, gcd_u128, test_integer_i128);
+impl_integer_for_isize!(isize, gcd_usize, test_integer_isize);
 
 macro_rules! impl_integer_for_usize {
     ($T:ty, $gcd:ident, $test_mod:ident) => {
