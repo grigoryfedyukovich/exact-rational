@@ -518,7 +518,33 @@ fn gcd_u128(a: u128, b: u128) -> u128 {
     }
 }
 
-gcd_word!(gcd_wide, u128);
+fn gcd_wide(mut a: u128, mut b: u128) -> u128 {
+    match a.min(b) {
+        0 => return a | b,
+        1 => return 1,
+        _ => {}
+    }
+
+    let common = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    b >>= b.trailing_zeros();
+
+    loop {
+        if a < b {
+            mem::swap(&mut a, &mut b);
+        }
+        if b <= u64::MAX as u128 {
+            // Reduce the larger operand before casting if its high word is still in use.
+            let reduced = if a <= u64::MAX as u128 { a } else { a % b };
+            return (gcd_u64(reduced as u64, b as u64) as u128) << common;
+        }
+        let difference = a - b;
+        if difference == 0 {
+            return a << common;
+        }
+        a = difference >> difference.trailing_zeros();
+    }
+}
 
 macro_rules! impl_integer_for_isize {
     ($T:ty, $gcd:ident, $test_mod:ident) => {
