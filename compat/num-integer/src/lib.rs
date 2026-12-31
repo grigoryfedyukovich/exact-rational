@@ -77,6 +77,13 @@ pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
         None
     }
 
+    /// Divide after a common factor has been established. Implementations
+    /// may exploit exact divisibility but must retain ordinary quotient semantics.
+    #[doc(hidden)]
+    fn div_exact(self, divisor: Self) -> Self {
+        self / divisor
+    }
+
     /// Floored integer division.
     ///
     /// # Examples

@@ -282,6 +282,11 @@ macro_rules! common_integer_methods {
 }
 
 impl NumInteger for Integer {
+    #[inline]
+    fn div_exact(self, divisor: Self) -> Self {
+        self.exact_quotient_or_div(divisor)
+    }
+
     fn ratio_reduced(&self, denominator: &Self) -> Option<(Self, Self)> {
         self.ratio_reduced(denominator)
     }

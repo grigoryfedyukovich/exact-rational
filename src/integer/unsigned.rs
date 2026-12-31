@@ -218,9 +218,8 @@ impl BigUint {
         Some((Self::from_division(q), Self::from_division(r)))
     }
     pub(crate) fn div_exact(&self, rhs: &Self) -> Self {
-        let (quotient, remainder) = self.div_rem(rhs);
-        assert!(remainder.is_zero(), "inexact natural division");
-        quotient
+        self.checked_exact_quotient(rhs)
+            .expect("inexact natural division")
     }
     pub fn div_rem(&self, rhs: &Self) -> (Self, Self) {
         self.checked_div_rem(rhs)
