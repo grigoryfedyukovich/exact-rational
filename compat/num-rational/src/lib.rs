@@ -114,6 +114,38 @@ impl<T: Clone + Integer> Ratio<T> {
             .map(|(numer, denom)| Self::new_raw(numer, denom))
     }
 
+    /// Compute `self + left * right`.
+    ///
+    /// Integer types that support fused arithmetic can combine the operations
+    /// in one reduction. Other inputs use the ordinary arithmetic operators.
+    #[inline]
+    pub fn add_mul(&self, left: &Self, right: &Self) -> Self {
+        self.accumulate_product(left, right, false)
+            .unwrap_or_else(|| self + (left * right))
+    }
+
+    /// Compute `self - left * right`.
+    ///
+    /// Integer types that support fused arithmetic can combine the operations
+    /// in one reduction. Other inputs use the ordinary arithmetic operators.
+    #[inline]
+    pub fn sub_mul(&self, left: &Self, right: &Self) -> Self {
+        self.accumulate_product(left, right, true)
+            .unwrap_or_else(|| self - (left * right))
+    }
+
+    #[inline]
+    fn accumulate_product(&self, left: &Self, right: &Self, subtract: bool) -> Option<Self> {
+        self.numer
+            .ratio_accumulate_product(
+                &self.denom,
+                (&left.numer, &left.denom),
+                (&right.numer, &right.denom),
+                subtract,
+            )
+            .map(|(numer, denom)| Self::new_raw(numer, denom))
+    }
+
     /// Creates a new `Ratio`.
     ///
     /// **Panics if `denom` is zero.**

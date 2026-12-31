@@ -301,6 +301,16 @@ impl NumInteger for Integer {
         self.ratio_arithmetic(denominator, other, other_denominator, op)
     }
 
+    fn ratio_accumulate_product(
+        &self,
+        denominator: &Self,
+        left: (&Self, &Self),
+        right: (&Self, &Self),
+        subtract: bool,
+    ) -> Option<(Self, Self)> {
+        self.ratio_accumulate_product(denominator, left, right, subtract)
+    }
+
     fn compare_positive_denominator_ratio(
         &self,
         denominator: &Self,
