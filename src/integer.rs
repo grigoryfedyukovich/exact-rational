@@ -8,6 +8,7 @@ use core::{cmp::Ordering, fmt, str::FromStr};
 mod compatibility;
 mod division;
 mod exact_division;
+mod hashing;
 mod modular;
 mod primitives;
 mod radix;
@@ -37,7 +38,7 @@ mod rational;
 /// assert_eq!(&z / &d, Z::from(-2));
 /// assert_eq!((&Z::ONE << 140usize).bits(), 141);
 /// ```
-#[derive(Eq, PartialEq, Hash)]
+#[derive(Eq, PartialEq)]
 pub struct Integer {
     negative: bool,
     mag: BigUint,
@@ -45,10 +46,10 @@ pub struct Integer {
 
 /// An unsigned integer. A signed integer owns one of these, so borrowing its
 /// magnitude is constant time and does not allocate.
-#[derive(Eq, PartialEq, Hash)]
+#[derive(Eq, PartialEq)]
 pub struct BigUint(Mag);
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum Mag {
     Small([u64; 2]),
     Large(Nat),

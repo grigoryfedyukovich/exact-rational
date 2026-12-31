@@ -15,3 +15,5 @@ Large integer products use schoolbook multiplication, Karatsuba, or three-way To
 Owned word multiplication, shifts, unsigned bitwise operations, and clone-from can reuse limb buffers when capacity permits. A result that needs more capacity can use the borrowed kernel instead. Operations that grow a value can allocate. Bound operand sizes, exponents, and shifts before evaluating expressions from untrusted inputs. Persist explicit numeric parts or text when a stable representation is needed.
 
 Known-exact word division uses a checked low-to-high modular-inverse quotient pass. Rational normalization and cancellation dispatch to it; ordinary quotient semantics remain available for nonexact inputs.
+
+Integer hashes encode canonical magnitudes and signs. Compatible fraction hashing reduces raw pairs before hashing, avoiding continued-fraction traversal; hashes are not a persistent serialization format.

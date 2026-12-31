@@ -282,6 +282,11 @@ macro_rules! common_integer_methods {
 }
 
 impl NumInteger for Integer {
+    fn hash_ratio<H: core::hash::Hasher>(&self, denominator: &Self, state: &mut H) -> bool {
+        self.hash_ratio_value(denominator, state);
+        true
+    }
+
     #[inline]
     fn div_exact(self, divisor: Self) -> Self {
         self.exact_quotient_or_div(divisor)

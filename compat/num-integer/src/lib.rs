@@ -99,6 +99,17 @@ pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
         self / divisor
     }
 
+    /// Optional value-based fraction hashing. Equal ratios, including raw
+    /// equivalent representations, must write the same hash stream.
+    /// Return false without writing to the hasher to use the generic path.
+    #[doc(hidden)]
+    fn hash_ratio<H: core::hash::Hasher>(&self, _denominator: &Self, _state: &mut H) -> bool
+    where
+        Self: core::hash::Hash,
+    {
+        false
+    }
+
     /// Floored integer division.
     ///
     /// # Examples

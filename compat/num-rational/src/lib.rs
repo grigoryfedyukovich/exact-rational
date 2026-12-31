@@ -471,6 +471,9 @@ impl<T: Clone + Integer> Eq for Ratio<T> {}
 // with `Eq` even for non-reduced ratios.
 impl<T: Clone + Integer + Hash> Hash for Ratio<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
+        if self.numer.hash_ratio(&self.denom, state) {
+            return;
+        }
         recurse(&self.numer, &self.denom, state);
 
         fn recurse<T: Integer + Hash, H: Hasher>(numer: &T, denom: &T, state: &mut H) {
