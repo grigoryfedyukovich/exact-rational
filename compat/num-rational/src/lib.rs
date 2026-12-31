@@ -146,6 +146,9 @@ impl<T: Clone + Integer> Ratio<T> {
     ///
     /// **Panics if `denom` is zero.**
     fn reduce(&mut self) {
+        if self.denom.is_one() {
+            return;
+        }
         if self.denom.is_zero() {
             panic!("denominator == 0");
         }
@@ -155,6 +158,11 @@ impl<T: Clone + Integer> Ratio<T> {
         }
         if self.numer == self.denom {
             self.set_one();
+            return;
+        }
+        if let Some((numer, denom)) = self.numer.ratio_reduced(&self.denom) {
+            self.numer = numer;
+            self.denom = denom;
             return;
         }
         let g: T = self.numer.gcd(&self.denom);

@@ -282,6 +282,10 @@ macro_rules! common_integer_methods {
 }
 
 impl NumInteger for Integer {
+    fn ratio_reduced(&self, denominator: &Self) -> Option<(Self, Self)> {
+        self.ratio_reduced(denominator)
+    }
+
     fn ratio_arithmetic(
         &self,
         denominator: &Self,

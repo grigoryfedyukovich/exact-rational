@@ -113,7 +113,150 @@ impl Rational {
 }
 
 #[cfg(feature = "num-compat")]
+#[inline]
+fn reduce_ratio_parts(n: u128, d: u128) -> (u128, u128) {
+    if (n | d) <= u64::MAX as u128 {
+        let (a, b) = (n as u64, d as u64);
+        let g = crate::gcd::word(a, b);
+        if g > 1 {
+            return (u128::from(a / g), u128::from(b / g));
+        }
+    } else {
+        let g = crate::gcd::double(n, d);
+        if g > 1 {
+            return (n / g, d / g);
+        }
+    }
+    (n, d)
+}
+
+#[cfg(feature = "num-compat")]
+fn cancel_recovery_parts(n: u128, d: u128) -> (u128, u128) {
+    // Raw inputs can carry a large common factor with small cofactors. Look
+    // for it without doing the full GCD again if generic arithmetic takes over.
+    let common = (n | d).trailing_zeros();
+    let mut a = n >> n.trailing_zeros();
+    let mut b = d >> d.trailing_zeros();
+    for _ in 0..4 {
+        if a == b {
+            return ((n >> common) / a, (d >> common) / a);
+        }
+        let difference = a.abs_diff(b);
+        b = a.min(b);
+        a = difference >> difference.trailing_zeros();
+    }
+    if a == b {
+        return ((n >> common) / a, (d >> common) / a);
+    }
+    (n >> common, d >> common)
+}
+
+#[cfg(feature = "num-compat")]
+#[inline]
+fn add_ratio_parts(
+    a: u128,
+    b: u128,
+    c: u128,
+    d: u128,
+    same_sign: bool,
+) -> Option<(u128, u128, bool)> {
+    let combine = |x: u128, y: u128, den| {
+        if same_sign {
+            Some((x.checked_add(y)?, den, false))
+        } else if x >= y {
+            Some((x - y, den, false))
+        } else {
+            Some((y - x, den, true))
+        }
+    };
+    if b == d {
+        return combine(a, c, b);
+    }
+
+    // Multiply by the opposite denominator first. If that overflows, retry
+    // with the common factor we can identify cheaply before using big integers.
+    let scaled = |b_scale, d_scale| {
+        combine(
+            a.checked_mul(d_scale)?,
+            c.checked_mul(b_scale)?,
+            b.checked_mul(d_scale)?,
+        )
+    };
+    scaled(b, d).or_else(|| {
+        let (b_scale, d_scale) = cancel_recovery_parts(b, d);
+        if b_scale == b {
+            return None;
+        }
+        scaled(b_scale, d_scale)
+    })
+}
+
+#[cfg(feature = "num-compat")]
+#[inline]
+fn multiply_ratio_parts(a: u128, b: u128, c: u128, d: u128) -> Option<(u128, u128)> {
+    if a == 0 || c == 0 {
+        return Some((0, 1));
+    }
+    if let (Some(n), Some(den)) = (a.checked_mul(c), b.checked_mul(d)) {
+        return Some((n, den));
+    }
+
+    // Cross-cancel only when one of the direct products does not fit.
+    let (a, d) = cancel_recovery_parts(a, d);
+    let (c, b) = cancel_recovery_parts(c, b);
+    Some((a.checked_mul(c)?, b.checked_mul(d)?))
+}
+
+#[cfg(feature = "num-compat")]
 impl Integer {
+    #[inline]
+    fn signed_word_ratio(
+        a: i64,
+        b: i64,
+        c: i64,
+        d: i64,
+        op: num_integer::RatioOp,
+    ) -> Option<(Self, Self)> {
+        use num_integer::RatioOp::*;
+        // At most 31 magnitude bits per operand leave room for two products
+        // and their sum in a signed 64-bit word.
+        let (n, den) = match op {
+            Add if b == d => (a + c, b),
+            Sub if b == d => (a - c, b),
+            Add => (a * d + c * b, b * d),
+            Sub => (a * d - c * b, b * d),
+            Mul => (a * c, b * d),
+            Div if c != 0 => (a * d, b * c),
+            _ => return None,
+        };
+        Some(Self::pack_ratio_parts(
+            (n < 0) ^ (den < 0),
+            u128::from(n.unsigned_abs()),
+            u128::from(den.unsigned_abs()),
+        ))
+    }
+
+    #[inline]
+    fn pack_ratio_parts(negative: bool, n: u128, d: u128) -> (Self, Self) {
+        if n == 0 {
+            return (Self::ZERO, Self::ONE);
+        }
+        let (n, d) = reduce_ratio_parts(n, d);
+        (Self::from_u128_parts(negative, n), Self::from(d))
+    }
+
+    pub(super) fn ratio_reduced(&self, denominator: &Self) -> Option<(Self, Self)> {
+        let (n, d) = (self.magnitude_u128()?, denominator.magnitude_u128()?);
+        if d == 0 {
+            return None;
+        }
+        Some(Self::pack_ratio_parts(
+            self.negative ^ denominator.negative,
+            n,
+            d,
+        ))
+    }
+
     // Try the raw operation in native widths. Unlike the native Rational
     // representation, Ratio::new_raw can hold unreduced inputs, so reduce
     // the result even when the usual canonical-input shortcuts would apply.
@@ -125,7 +268,7 @@ impl Integer {
         op: num_integer::RatioOp,
     ) -> Option<(Self, Self)> {
         use num_integer::RatioOp::*;
-        if !denominator.is_positive() || !other_denominator.is_positive() {
+        if denominator.negative || other_denominator.negative {
             return None;
         }
         let (a, b, c, d) = (
@@ -134,41 +277,35 @@ impl Integer {
             other.magnitude_u128()?,
             other_denominator.magnitude_u128()?,
         );
-        let (negative, n, den) = match op {
+        if b == 0 || d == 0 {
+            return None;
+        }
+        if (a | b | c | d) <= i32::MAX as u128 {
+            let a = if self.negative { -(a as i64) } else { a as i64 };
+            let c = if other.negative {
+                -(c as i64)
+            } else {
+                c as i64
+            };
+            return Self::signed_word_ratio(a, b as i64, c, d as i64, op);
+        }
+        let (n, den, negative) = match op {
             Add | Sub => {
-                let (x, y, den) = if b == d {
-                    (a, c, b)
-                } else {
-                    (a.checked_mul(d)?, c.checked_mul(b)?, b.checked_mul(d)?)
-                };
                 let (left, right) = (self.negative, other.negative ^ (op == Sub));
-                let (sign, n) = if left == right {
-                    (left, x.checked_add(y)?)
-                } else if x >= y {
-                    (left, x - y)
-                } else {
-                    (right, y - x)
-                };
-                (sign, n, den)
+                let (n, den, right_wins) = add_ratio_parts(a, b, c, d, left == right)?;
+                (n, den, left ^ right_wins)
             }
-            Mul => (
-                self.negative ^ other.negative,
-                a.checked_mul(c)?,
-                b.checked_mul(d)?,
-            ),
-            Div if c != 0 => (
-                self.negative ^ other.negative,
-                a.checked_mul(d)?,
-                b.checked_mul(c)?,
-            ),
+            Mul => {
+                let (n, den) = multiply_ratio_parts(a, b, c, d)?;
+                (n, den, self.negative ^ other.negative)
+            }
+            Div if c != 0 => {
+                let (n, den) = multiply_ratio_parts(a, b, d, c)?;
+                (n, den, self.negative ^ other.negative)
+            }
             _ => return None,
         };
-        if n == 0 {
-            return Some((Self::ZERO, Self::ONE));
-        }
-        let g = crate::gcd::double(n, den);
-        let (n, den) = if g == 1 { (n, den) } else { (n / g, den / g) };
-        Some((Self::from_u128_parts(negative, n), Self::from(den)))
+        Some(Self::pack_ratio_parts(negative, n, den))
     }
 
     // This also accepts unreduced ratios with positive denominators.

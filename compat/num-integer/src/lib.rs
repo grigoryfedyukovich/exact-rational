@@ -69,6 +69,14 @@ pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
         None
     }
 
+    /// Optional reduction of a raw ratio with a nonzero denominator.
+    /// Results must be reduced with positive denominator. Return `None`
+    /// to retain the generic implementation for unsupported values.
+    #[doc(hidden)]
+    fn ratio_reduced(&self, _denominator: &Self) -> Option<(Self, Self)> {
+        None
+    }
+
     /// Floored integer division.
     ///
     /// # Examples

@@ -5,54 +5,65 @@ use core::mem::swap;
 
 #[inline]
 pub(crate) fn word(mut a: u64, mut b: u64) -> u64 {
-    if a == 1 || b == 1 {
-        return 1;
+    match a.min(b) {
+        0 => return a | b,
+        1 => return 1,
+        _ => {}
     }
-    if a == 0 || b == 0 {
-        return a | b;
-    }
+
     let common = (a | b).trailing_zeros();
     a >>= a.trailing_zeros();
+    b >>= b.trailing_zeros();
     loop {
-        b >>= b.trailing_zeros();
-        if b < a {
-            swap(&mut a, &mut b);
-        }
-        b -= a;
-        if b == 0 {
+        let difference = a.wrapping_sub(b);
+        if difference == 0 {
             return a << common;
         }
+        // The difference and its negation have the same trailing zeros.
+        let shift = difference.trailing_zeros();
+        let magnitude = if a < b {
+            difference.wrapping_neg()
+        } else {
+            difference
+        };
+        b = a.min(b);
+        a = magnitude >> shift;
     }
 }
 
-pub(crate) fn double(mut a: u128, mut b: u128) -> u128 {
-    if a < b {
-        swap(&mut a, &mut b);
+#[inline]
+pub(crate) fn double(a: u128, b: u128) -> u128 {
+    if (a | b) <= u64::MAX as u128 {
+        word(a as u64, b as u64) as u128
+    } else {
+        wide(a, b)
     }
-    if b == 0 {
-        return a;
+}
+
+fn wide(mut a: u128, mut b: u128) -> u128 {
+    match a.min(b) {
+        0 => return a | b,
+        1 => return 1,
+        _ => {}
     }
-    if b <= u64::MAX as u128 {
-        if b == 1 {
-            return 1;
-        }
-        let x = if a <= u64::MAX as u128 { a } else { a % b };
-        return word(x as u64, b as u64) as u128;
-    }
+
     let common = (a | b).trailing_zeros();
     a >>= a.trailing_zeros();
+    b >>= b.trailing_zeros();
     loop {
-        b >>= b.trailing_zeros();
-        if b < a {
+        if a < b {
             swap(&mut a, &mut b);
         }
         if b <= u64::MAX as u128 {
-            return (word(a as u64, b as u64) as u128) << common;
+            // Reduce the larger operand before casting if its high word is still in use.
+            let reduced = if a <= u64::MAX as u128 { a } else { a % b };
+            return (word(reduced as u64, b as u64) as u128) << common;
         }
-        b -= a;
-        if b == 0 {
+        let difference = a - b;
+        if difference == 0 {
             return a << common;
         }
+        a = difference >> difference.trailing_zeros();
     }
 }
 

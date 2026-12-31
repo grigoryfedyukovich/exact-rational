@@ -1,4 +1,5 @@
 use num_bigint::BigInt as Z;
+use num_integer::{Integer, RatioOp};
 use num_rational::Ratio as Q;
 
 #[test]
@@ -75,4 +76,67 @@ fn noncanonical_negative_denominators_keep_generic_semantics() {
         (&x / &y).into_raw(),
         Q::new(Z::from(3), Z::from(2)).into_raw()
     );
+}
+
+#[test]
+fn native_arithmetic_recovers_overflowing_cross_products() {
+    let scale = 1u128 << 96;
+    let (a, b, c, d) = (
+        Z::from(7 * scale),
+        Z::from(3 * scale),
+        Z::from(11 * scale),
+        Z::from(5 * scale),
+    );
+    assert_eq!(
+        a.ratio_arithmetic(&b, &c, &d, RatioOp::Add),
+        Some((Z::from(68), Z::from(15)))
+    );
+    assert_eq!(
+        a.ratio_arithmetic(&b, &c, &d, RatioOp::Sub),
+        Some((Z::from(2), Z::from(15)))
+    );
+
+    let (a, b, c, d) = (
+        Z::from(6 * scale),
+        Z::from(9 * scale),
+        Z::from(15 * scale),
+        Z::from(10 * scale),
+    );
+    assert_eq!(
+        (-&a).ratio_arithmetic(&b, &c, &d, RatioOp::Mul),
+        Some((Z::MINUS_ONE, Z::ONE))
+    );
+    assert_eq!(
+        a.ratio_arithmetic(&b, &(-c), &d, RatioOp::Div),
+        Some((Z::from(-4), Z::from(9)))
+    );
+}
+
+#[test]
+fn native_reduction_keeps_positive_denominator() {
+    for scale in [1u128, 1 << 96] {
+        let a = Z::from(6 * scale);
+        let b = Z::from(8 * scale);
+        assert_eq!(Q::new(a.clone(), -&b).into_raw(), (Z::from(-3), Z::from(4)));
+        assert_eq!(Q::new(-a, -&b).into_raw(), (Z::from(3), Z::from(4)));
+        assert_eq!(Q::new(Z::ZERO, -b).into_raw(), (Z::ZERO, Z::ONE));
+    }
+}
+
+#[test]
+fn word_arithmetic_handles_signed_cross_products_at_its_width_limit() {
+    let max = i64::from(i32::MAX);
+    let (a, b, c, d) = (
+        Z::from(max),
+        Z::from(max - 1),
+        Z::from(2 - max),
+        Z::from(max - 3),
+    );
+    let p = Q::new_raw(a.clone(), b.clone());
+    let q = Q::new_raw(c.clone(), d.clone());
+    assert_eq!(
+        (&p - &q).into_raw(),
+        Q::new(&a * &d - &b * &c, &b * &d).into_raw()
+    );
+    assert_eq!((&p / &q).into_raw(), Q::new(&a * &d, &b * &c).into_raw());
 }

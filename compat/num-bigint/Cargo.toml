@@ -13,7 +13,7 @@ default = ["std"]
 std = ["exact-rational/std"]
 
 [dependencies]
-exact-rational = { path = "../..", version = "=0.2.8", default-features = false, features = ["num-compat"] }
+exact-rational = { path = "../..", version = "=0.2.9", default-features = false, features = ["num-compat"] }
 
 [lints.rust]
 unsafe_code = "forbid"

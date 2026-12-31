@@ -6,7 +6,7 @@
 
 Fraction addition reuses equal denominators. Multiplication cancels common factors before forming products. `sub_mul` computes `a − b × c`, using checked native intermediates when possible and arbitrary-precision arithmetic as needed. This operation also matches the update in exact matrix row reduction.
 
-The numeric compatibility layer dispatches comparisons to the exact integer cross-product comparison. Arithmetic on raw positive-denominator fractions tries native checked products and one reduction before falling back to the generic algorithm.
+The numeric compatibility layer dispatches comparisons to the exact integer cross-product comparison. Normalization of native magnitudes uses native-width GCD and exact division. Arithmetic on raw positive-denominator fractions uses signed word cross-products when the magnitudes fit within 31 bits, then tries checked 128-bit products. If a native product overflows, a bounded cancellation attempt can reduce the operands before the generic algorithm takes over.
 
 Large integer products use schoolbook multiplication, Karatsuba, or three-way Toom–Cook according to size and operand balance. Recursive division estimates quotients from normalized blocks and corrects the estimates with exact arithmetic. GCD uses binary GCD at native widths and batched Euclidean steps for larger operands. These algorithms use safe Rust and the standard `core` and `alloc` libraries.
 
