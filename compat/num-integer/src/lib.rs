@@ -508,7 +508,17 @@ macro_rules! gcd_word {
 gcd_word!(gcd_u32, u32);
 gcd_word!(gcd_u64, u64);
 gcd_word!(gcd_usize, usize);
-gcd_word!(gcd_u128, u128);
+
+#[inline]
+fn gcd_u128(a: u128, b: u128) -> u128 {
+    if (a | b) <= u64::MAX as u128 {
+        gcd_u64(a as u64, b as u64) as u128
+    } else {
+        gcd_wide(a, b)
+    }
+}
+
+gcd_word!(gcd_wide, u128);
 
 macro_rules! impl_integer_for_isize {
     ($T:ty, $gcd:ident, $test_mod:ident) => {
