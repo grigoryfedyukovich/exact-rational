@@ -80,28 +80,26 @@ fn prefix(n: &Nat, shift: usize) -> u64 {
 
 // Coefficients have at most 32 magnitude bits. The sum of both products
 // and the carry is strictly smaller than 2^98 in magnitude.
-fn combine(a: &Nat, b: &Nat, p: i64, q: i64) -> Option<Nat> {
-    let mut out = Vec::with_capacity(a.0.len());
+fn combine_into(a: &Nat, b: &Nat, p: i64, q: i64, out: &mut Nat) -> bool {
+    out.0.resize(a.0.len(), 0);
     let mut carry = 0i128;
-    for (i, &x) in a.0.iter().enumerate() {
+    for (i, (&x, digit)) in a.0.iter().zip(&mut out.0).enumerate() {
         let y = b.0.get(i).copied().unwrap_or(0);
         let v = carry + (x as i128) * (p as i128) + (y as i128) * (q as i128);
-        out.push(v as u64);
+        *digit = v as u64;
         carry = v >> 64;
     }
     if carry != 0 {
-        return None;
+        return false;
     }
-    while out.last() == Some(&0) {
-        out.pop();
-    }
-    Some(Nat(out))
+    out.normalize();
+    true
 }
 
 // Every row swap and integer row subtraction preserves the common divisors.
 // Estimated quotients need not be exact. Accept a batch only when the exact
 // transformed pair is nonnegative and its maximum strictly decreases.
-fn batch(a: &Nat, b: &Nat) -> Option<(Nat, Nat)> {
+fn batch_into(a: &Nat, b: &Nat, m: &mut Nat, n: &mut Nat) -> bool {
     let shift = a.bits() - 63;
     let mut x = prefix(a, shift);
     let mut y = prefix(b, shift);
@@ -119,15 +117,13 @@ fn batch(a: &Nat, b: &Nat) -> Option<(Nat, Nat)> {
         (x, y) = (y, x - k * y);
         steps += 1;
     }
-    if steps < 2 {
-        return None;
+    if steps < 2 || !combine_into(a, b, p, q, m) || !combine_into(a, b, r, s, n) {
+        return false;
     }
-    let mut m = combine(a, b, p, q)?;
-    let mut n = combine(a, b, r, s)?;
-    if m < n {
-        swap(&mut m, &mut n);
+    if *m < *n {
+        swap(m, n);
     }
-    (m < *a).then_some((m, n))
+    *m < *a
 }
 
 pub(crate) fn gcd(a: &Nat, b: &Nat) -> Nat {
@@ -145,7 +141,15 @@ pub(crate) fn gcd(a: &Nat, b: &Nat) -> Nat {
         let y = b.0[0];
         return Nat::from_u128(word(y, a.rem_word(y)) as u128);
     }
-    let (mut x, mut y) = (a.clone(), b.clone());
+    // The first reduction can read the original borrowed operands. Only
+    // allocate the new pair; then rotate the previous pair into scratch.
+    let (mut x, mut y) = (Nat(Vec::new()), Nat(Vec::new()));
+    if !batch_into(a, b, &mut x, &mut y) {
+        x.0.clear();
+        x.0.extend_from_slice(&b.0);
+        y = a.remainder(b);
+    }
+    let (mut m, mut n) = (Nat(Vec::new()), Nat(Vec::new()));
     loop {
         if y.is_zero() {
             return x;
@@ -160,11 +164,131 @@ pub(crate) fn gcd(a: &Nat, b: &Nat) -> Nat {
             let m = y.0[0];
             return Nat::from_u128(word(m, x.rem_word(m)) as u128);
         }
-        if let Some(pair) = batch(&x, &y) {
-            (x, y) = pair;
+        if batch_into(&x, &y, &mut m, &mut n) {
+            swap(&mut x, &mut m);
+            swap(&mut y, &mut n);
         } else {
             let rem = x.remainder(&y);
-            (x, y) = (y, rem);
+            // Reuse the retired dividend for a future batch if a scratch
+            // buffer is not already large enough for the next dividend.
+            swap(&mut x, &mut y);
+            let retired = core::mem::replace(&mut y, rem);
+            if m.0.capacity() < x.0.len() {
+                m = retired;
+            } else if n.0.capacity() < x.0.len() {
+                n = retired;
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    fn next(seed: &mut u64) -> u64 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *seed
+    }
+
+    fn value(seed: &mut u64, len: usize) -> Nat {
+        let mut words: Vec<_> = (0..len).map(|_| next(seed)).collect();
+        if let Some(last) = words.last_mut() {
+            *last |= 1;
+        }
+        Nat(words)
+    }
+
+    // The ordinary Euclidean recurrence does not use the batched kernel.
+    fn reference(mut a: Nat, mut b: Nat) -> Nat {
+        while !b.is_zero() {
+            let remainder = a.remainder(&b);
+            (a, b) = (b, remainder);
+        }
+        a
+    }
+
+    #[test]
+    fn gcd_matches_euclid_at_width_and_prefix_boundaries() {
+        let mut seed = 0x7166_98c2_8164_5dd9;
+        for len in [0, 1, 2, 3, 4, 8, 16, 32] {
+            for other in [0, 1, 2, 3, 4, 8, 16, 32] {
+                for i in 0..16 {
+                    let a = value(&mut seed, len);
+                    let b = if i % 3 == 0 {
+                        // Equal prefixes and small differences exercise the
+                        // rejected-batch and exact remainder path.
+                        a.add(&value(&mut seed, other.min(1)))
+                    } else {
+                        value(&mut seed, other)
+                    };
+                    let expected = reference(a.clone(), b.clone());
+                    assert_eq!(gcd(&a, &b), expected);
+                    assert_eq!(gcd(&b, &a), expected);
+                    if i % 4 == 0 {
+                        let common = value(&mut seed, 4);
+                        let scaled_a = a.mul(&common);
+                        let scaled_b = b.mul(&common);
+                        assert_eq!(gcd(&scaled_a, &scaled_b), expected.mul(&common));
+                    }
+                }
+            }
+        }
+        for n in [2, 3, 4, 16, 64] {
+            let a = Nat(vec![u64::MAX; n]);
+            let mut b = Nat(vec![0; n]);
+            b.0[n - 1] = 1;
+            assert_eq!(gcd(&a, &b), Nat::from_u128(1));
+            assert_eq!(gcd(&a, &a), a);
+        }
+    }
+
+    #[test]
+    fn rejected_batch_can_reuse_both_destinations() {
+        // The high prefixes take quotients 2 and 8. The first exact
+        // row is positive, but the second is negative for (a + 1, b).
+        let scaled = |coefficient: u128, low: u64| {
+            let high = (coefficient << 58) << 2;
+            let mut value = Nat(vec![low, 0, high as u64, (high >> 64) as u64]);
+            value.normalize();
+            value
+        };
+        let (a, b) = (scaled(17, 1), scaled(8, 0));
+        let (mut m, mut n) = (Nat(Vec::new()), Nat(Vec::new()));
+        assert!(!batch_into(&a, &b, &mut m, &mut n));
+        assert!(!m.0.is_empty() && !n.0.is_empty());
+        assert_eq!(gcd(&a, &b), reference(a.clone(), b.clone()));
+
+        // Both exact rows are now nonnegative. Reusing the rejected
+        // destinations must yield the same pair as fresh destinations.
+        let (a, b) = (scaled(17, 0), scaled(8, 1));
+        let (mut fresh_m, mut fresh_n) = (Nat(Vec::new()), Nat(Vec::new()));
+        assert!(batch_into(&a, &b, &mut m, &mut n));
+        assert!(batch_into(&a, &b, &mut fresh_m, &mut fresh_n));
+        assert_eq!((&m, &n), (&fresh_m, &fresh_n));
+        assert_eq!(gcd(&m, &n), reference(a, b));
+    }
+
+    #[test]
+    fn accepted_batches_reuse_destination_storage() {
+        let (mut a, mut b) = (Nat::from_u128(1), Nat::from_u128(1));
+        while a.bits() < 1024 {
+            let c = a.add(&b);
+            (a, b) = (c, a);
+        }
+        let (mut m, mut n) = (Nat(Vec::new()), Nat(Vec::new()));
+        assert!(batch_into(&a, &b, &mut m, &mut n));
+        let ptrs = [m.0.as_ptr(), n.0.as_ptr()];
+        let expected = (m.clone(), n.clone());
+        for _ in 0..32 {
+            assert!(batch_into(&a, &b, &mut m, &mut n));
+            assert_eq!((&m, &n), (&expected.0, &expected.1));
+            assert!(ptrs.contains(&m.0.as_ptr()));
+            assert!(ptrs.contains(&n.0.as_ptr()));
+        }
+        assert_eq!(gcd(&a, &b), Nat::from_u128(1));
     }
 }

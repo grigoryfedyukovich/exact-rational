@@ -15,33 +15,19 @@ fn div_word_exact(words: &[u64], divisor: u64) -> Option<BigUint> {
         return None;
     }
 
-    let digit = |(i, &word): (usize, &u64)| {
-        if shift == 0 {
-            word
-        } else {
-            (word >> shift) | (words.get(i + 1).copied().unwrap_or(0) << (64 - shift))
-        }
-    };
-    if unit == 1 {
-        // The low-bit check above proves this shift is an exact quotient.
-        let mut quotient = words.iter().enumerate().map(digit);
-        if words.len() <= 3 && words.get(2).copied().unwrap_or(0) >> shift == 0 {
-            let low = u128::from(quotient.next().unwrap_or(0));
-            let high = u128::from(quotient.next().unwrap_or(0));
-            return Some(BigUint::from(low | (high << 64)));
-        }
-        return Some(BigUint::from_words_le(quotient.collect()));
-    }
-
-    // The seed is an inverse modulo 32 for odd units. Each Newton
-    // iteration doubles the known low bits, so four cover a full word.
-    let mut inverse = unit.wrapping_mul(3) ^ 2;
-    for _ in 0..4 {
+    // Newton iteration doubles the number of correct low bits of an odd
+    // word's multiplicative inverse, from one bit to 64.
+    let mut inverse = 1u64;
+    for _ in 0..6 {
         inverse = inverse.wrapping_mul(2u64.wrapping_sub(unit.wrapping_mul(inverse)));
     }
     let mut carry = 0u64;
-    let mut step = |position| {
-        let digit = digit(position);
+    let mut step = |(i, &word): (usize, &u64)| {
+        let digit = if shift == 0 {
+            word
+        } else {
+            (word >> shift) | (words.get(i + 1).copied().unwrap_or(0) << (64 - shift))
+        };
         let q = digit.wrapping_sub(carry).wrapping_mul(inverse);
         let product = u128::from(q) * u128::from(unit) + u128::from(carry);
         debug_assert_eq!(product as u64, digit);
@@ -111,9 +97,6 @@ impl BigUint {
 impl Integer {
     #[inline]
     pub(super) fn exact_quotient_or_div(self, divisor: Self) -> Self {
-        if divisor.mag.is_one() {
-            return if divisor.negative { -self } else { self };
-        }
         let negative = self.negative ^ divisor.negative;
         if let Some(a) = self.magnitude_u128() {
             return match divisor.magnitude_u128() {
@@ -128,6 +111,9 @@ impl Integer {
                 }
                 None => Self::ZERO,
             };
+        }
+        if divisor.is_one() {
+            return self;
         }
         if let Some(d) = divisor.mag.to_u64()
             && d > 1
