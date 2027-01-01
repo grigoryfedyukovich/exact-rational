@@ -7,6 +7,7 @@ use core::{cmp::Ordering, fmt, str::FromStr};
 
 mod compatibility;
 mod division;
+mod exact_division;
 mod hashing;
 mod modular;
 mod primitives;

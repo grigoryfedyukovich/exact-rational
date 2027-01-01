@@ -308,6 +308,58 @@ impl Integer {
         Some(Self::pack_ratio_parts(negative, n, den))
     }
 
+    pub(super) fn ratio_accumulate_product(
+        &self,
+        denominator: &Self,
+        (left, left_denominator): (&Self, &Self),
+        (right, right_denominator): (&Self, &Self),
+        subtract: bool,
+    ) -> Option<(Self, Self)> {
+        if denominator.negative || left_denominator.negative || right_denominator.negative {
+            return None;
+        }
+        let (a, b, c, d, e, f) = (
+            self.magnitude_u128()?,
+            denominator.magnitude_u128()?,
+            left.magnitude_u128()?,
+            left_denominator.magnitude_u128()?,
+            right.magnitude_u128()?,
+            right_denominator.magnitude_u128()?,
+        );
+        if b == 0 || d == 0 || f == 0 {
+            return None;
+        }
+        let product_negative = left.negative ^ right.negative ^ subtract;
+        if (a | b | c | d | e | f) < 1 << 21 {
+            // Three 21-bit factors produce less than 2^63. Equal
+            // denominator scaling is skipped, and each addend's magnitude
+            // is bounded by its own factors. Use unsigned addition below
+            // because the sum of both magnitudes need not fit signed i64.
+            let (a, b, c, d, e, f) = (a as u64, b as u64, c as u64, d as u64, e as u64, f as u64);
+            let (p, q) = (c * e, d * f);
+            let (x, y, den) = if b == q {
+                (a, p, b)
+            } else {
+                (a * q, p * b, b * q)
+            };
+            let (negative, n) = if self.negative == product_negative {
+                (self.negative, x + y)
+            } else if x >= y {
+                (self.negative, x - y)
+            } else {
+                (product_negative, y - x)
+            };
+            return Some(Self::pack_ratio_parts(
+                negative,
+                u128::from(n),
+                u128::from(den),
+            ));
+        }
+        let (p, q) = multiply_ratio_parts(c, d, e, f)?;
+        let (n, den, right_wins) = add_ratio_parts(a, b, p, q, self.negative == product_negative)?;
+        Some(Self::pack_ratio_parts(self.negative ^ right_wins, n, den))
+    }
+
     // This also accepts unreduced ratios with positive denominators.
     pub(super) fn compare_positive_ratio(
         &self,
