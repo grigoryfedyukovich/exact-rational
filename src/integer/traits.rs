@@ -287,11 +287,6 @@ impl NumInteger for Integer {
         true
     }
 
-    #[inline]
-    fn div_exact(self, divisor: Self) -> Self {
-        self.exact_quotient_or_div(divisor)
-    }
-
     fn ratio_reduced(&self, denominator: &Self) -> Option<(Self, Self)> {
         self.ratio_reduced(denominator)
     }
@@ -304,16 +299,6 @@ impl NumInteger for Integer {
         op: num_integer::RatioOp,
     ) -> Option<(Self, Self)> {
         self.ratio_arithmetic(denominator, other, other_denominator, op)
-    }
-
-    fn ratio_accumulate_product(
-        &self,
-        denominator: &Self,
-        left: (&Self, &Self),
-        right: (&Self, &Self),
-        subtract: bool,
-    ) -> Option<(Self, Self)> {
-        self.ratio_accumulate_product(denominator, left, right, subtract)
     }
 
     fn compare_positive_denominator_ratio(

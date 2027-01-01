@@ -218,8 +218,9 @@ impl BigUint {
         Some((Self::from_division(q), Self::from_division(r)))
     }
     pub(crate) fn div_exact(&self, rhs: &Self) -> Self {
-        self.checked_exact_quotient(rhs)
-            .expect("inexact natural division")
+        let (quotient, remainder) = self.div_rem(rhs);
+        assert!(remainder.is_zero(), "inexact natural division");
+        quotient
     }
     pub fn div_rem(&self, rhs: &Self) -> (Self, Self) {
         self.checked_div_rem(rhs)
@@ -235,47 +236,6 @@ impl BigUint {
         let (q, _) = divide::div_rem::<true, false>(self.words(), rhs.words());
         Some(Self::from_division(q))
     }
-    // A one-word divisor can only shrink the quotient. The canonical
-    // wide input already owns every word of storage the result may need.
-    #[inline]
-    pub(super) fn try_div_assign_word(&mut self, rhs: &Self) -> bool {
-        let Mag::Large(n) = &mut self.0 else {
-            return false;
-        };
-        let &[divisor] = rhs.words() else {
-            return false;
-        };
-        if divisor.is_power_of_two() {
-            self.shr_assign_bits(divisor.trailing_zeros() as usize);
-        } else {
-            n.div_word_in_place(divisor);
-            if let Some(value) = n.to_u128() {
-                *self = Self::small(value);
-            }
-        }
-        true
-    }
-
-    #[inline]
-    fn div_ref(&self, rhs: &Self) -> Self {
-        self.checked_div(rhs).expect("unsigned division by zero")
-    }
-
-    #[inline]
-    fn div_owned(mut self, rhs: &Self) -> Self {
-        if self.try_div_assign_word(rhs) {
-            self
-        } else {
-            self.div_ref(rhs)
-        }
-    }
-
-    fn div_assign_ref(&mut self, rhs: &Self) {
-        if !self.try_div_assign_word(rhs) {
-            *self = self.div_ref(rhs);
-        }
-    }
-
     pub fn checked_rem(&self, rhs: &Self) -> Option<Self> {
         if let Some(d) = rhs.to_u64() {
             if d == 0 {
@@ -459,9 +419,7 @@ binary!(
     div,
     DivAssign,
     div_assign,
-    BigUint::div_ref,
-    BigUint::div_owned,
-    BigUint::div_assign_ref
+    |x: &BigUint, y: &BigUint| x.checked_div(y).expect("unsigned division by zero")
 );
 binary!(
     BigUint,

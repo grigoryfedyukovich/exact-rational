@@ -120,10 +120,6 @@ pub(crate) fn div_rem<const QUOTIENT: bool, const REMAINDER: bool>(
         return recursive::div_rem::<QUOTIENT, REMAINDER>(dividend, divisor);
     }
 
-    if dividend.len() <= 4 {
-        return short::<QUOTIENT, REMAINDER>(dividend, divisor);
-    }
-
     let shift = high.leading_zeros();
     let mut divisor_stack = [0; STACK_WORDS];
     let mut divisor_heap = Vec::new();
@@ -167,57 +163,6 @@ pub(crate) fn div_rem<const QUOTIENT: bool, const REMAINDER: bool>(
     }
 
     collect::<QUOTIENT, REMAINDER>(working_heap, &working_stack, 0, m, n + 1)
-}
-
-// The caller has established 2 <= divisor.len() <= dividend.len() <= 4.
-// Keep the working remainder and up to three quotient words on the stack.
-#[inline]
-fn short<const QUOTIENT: bool, const REMAINDER: bool>(
-    dividend: &[u64],
-    divisor: &[u64],
-) -> (Magnitude, Magnitude) {
-    let n = dividend.len();
-    let m = divisor.len();
-    let shift = divisor[m - 1].leading_zeros();
-    let mut normalized_divisor = [0; 4];
-    let mut working = [0; 5];
-    let divisor = if shift == 0 {
-        working[..n].copy_from_slice(dividend);
-        divisor
-    } else {
-        let normalized = &mut normalized_divisor[..m];
-        let carry = shift_left(divisor, normalized, shift);
-        debug_assert_eq!(carry, 0);
-        working[n] = shift_left(dividend, &mut working[..n], shift);
-        normalized
-    };
-
-    let high = divisor[m - 1];
-    let next = divisor[m - 2];
-    let start = n - m + usize::from(working[n] != 0 || working[n - 1] >= high);
-    let mut quotient = [0; 3];
-    for offset in (0..start).rev() {
-        let estimate =
-            subtract_quotient_word(&mut working[offset..=offset + m], divisor, high, next);
-        if QUOTIENT {
-            quotient[offset] = estimate;
-        }
-    }
-
-    let q = if QUOTIENT {
-        Magnitude::from_words(&quotient)
-    } else {
-        Magnitude::ZERO
-    };
-    let r = if REMAINDER {
-        if shift != 0 {
-            shift_right(&mut working[..m], shift);
-        }
-        Magnitude::from_words(&working[..m])
-    } else {
-        Magnitude::ZERO
-    };
-    (q, r)
 }
 
 fn collect<const QUOTIENT: bool, const REMAINDER: bool>(

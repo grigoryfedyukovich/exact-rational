@@ -37,7 +37,7 @@ assert_eq!(power.bits(), 201);
 
 let a: Rational = "-6/-8".parse().unwrap();
 let b = Rational::new(1, 6).unwrap();
-assert_eq!(a.add_mul(&b, &b).to_string(), "7/9");
+assert_eq!(a.add(&b).to_string(), "11/12");
 assert_eq!(a.sub_mul(&b, &b).to_string(), "13/18");
 assert!(a.checked_div(&Rational::ZERO).is_none());
 ```

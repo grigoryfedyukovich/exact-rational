@@ -3,54 +3,6 @@ use num_integer::{Integer, RatioOp};
 use num_rational::Ratio as Q;
 
 #[test]
-fn fused_ratios_match_exact_cross_products() {
-    let word_limit = (1u32 << 21) - 1;
-    let scaled = Z::ONE << 95u32;
-    let operands = [
-        Q::new_raw(Z::ZERO, Z::from(5)),
-        Q::new_raw(Z::from(12), Z::from(16)),
-        Q::new_raw(Z::from(-10), Z::from(20)),
-        Q::new_raw(Z::from(15), Z::from(-7)),
-        Q::new_raw(Z::from(word_limit - 1), Z::from(word_limit)),
-        Q::new_raw(Z::from(word_limit), Z::from(word_limit - 1)),
-        Q::new_raw(Z::from(3_000_001), Z::from(7_000_003)),
-        Q::new_raw(&scaled * 7u32, &scaled * 3u32),
-        Q::new_raw((&scaled << 65u32) + 1u32, &scaled + 5u32),
-    ];
-    for a in &operands {
-        for b in &operands {
-            for c in &operands {
-                let x = a.numer() * b.denom() * c.denom();
-                let y = a.denom() * b.numer() * c.numer();
-                let den = a.denom() * b.denom() * c.denom();
-                assert_eq!(
-                    a.add_mul(b, c).into_raw(),
-                    Q::new(&x + &y, den.clone()).into_raw()
-                );
-                assert_eq!(a.sub_mul(b, c).into_raw(), Q::new(x - y, den).into_raw());
-            }
-        }
-    }
-}
-
-#[test]
-fn fused_operations_support_integer_types_without_the_hook() {
-    let a = Q::new_raw(6i64, -8);
-    let b = Q::new(2, 3);
-    let c = Q::new(-9, 4);
-    assert_eq!(a.add_mul(&b, &c).into_raw(), (-9, 4));
-    assert_eq!(a.sub_mul(&b, &c).into_raw(), (3, 4));
-}
-
-#[test]
-#[should_panic(expected = "denominator == 0")]
-fn fused_operations_preserve_invalid_raw_denominator_failure() {
-    let a = Q::from_integer(Z::ONE);
-    let b = Q::new_raw(Z::ONE, Z::ZERO);
-    a.sub_mul(&b, &a);
-}
-
-#[test]
 fn optimized_ratio_arithmetic_matches_direct_cross_products() {
     let mut seed = 0x7c2f_5b86_3d13_229du64;
     let mut word = || {

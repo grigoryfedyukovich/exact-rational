@@ -114,38 +114,6 @@ impl<T: Clone + Integer> Ratio<T> {
             .map(|(numer, denom)| Self::new_raw(numer, denom))
     }
 
-    /// Compute `self + left * right`.
-    ///
-    /// Integer types that support fused arithmetic can combine the operations
-    /// in one reduction. Other inputs use the ordinary arithmetic operators.
-    #[inline]
-    pub fn add_mul(&self, left: &Self, right: &Self) -> Self {
-        self.accumulate_product(left, right, false)
-            .unwrap_or_else(|| self + (left * right))
-    }
-
-    /// Compute `self - left * right`.
-    ///
-    /// Integer types that support fused arithmetic can combine the operations
-    /// in one reduction. Other inputs use the ordinary arithmetic operators.
-    #[inline]
-    pub fn sub_mul(&self, left: &Self, right: &Self) -> Self {
-        self.accumulate_product(left, right, true)
-            .unwrap_or_else(|| self - (left * right))
-    }
-
-    #[inline]
-    fn accumulate_product(&self, left: &Self, right: &Self, subtract: bool) -> Option<Self> {
-        self.numer
-            .ratio_accumulate_product(
-                &self.denom,
-                (&left.numer, &left.denom),
-                (&right.numer, &right.denom),
-                subtract,
-            )
-            .map(|(numer, denom)| Self::new_raw(numer, denom))
-    }
-
     /// Creates a new `Ratio`.
     ///
     /// **Panics if `denom` is zero.**
@@ -210,8 +178,8 @@ impl<T: Clone + Integer> Ratio<T> {
 
         // self.numer /= g;
         if !g.is_one() {
-            replace_with(&mut self.numer, |x| x.div_exact(g.clone()));
-            replace_with(&mut self.denom, |x| x.div_exact(g));
+            replace_with(&mut self.numer, |x| x / g.clone());
+            replace_with(&mut self.denom, |x| x / g);
         }
 
         // keep denom positive!
@@ -567,9 +535,9 @@ mod opassign {
             let gcd_ac = self.numer.gcd(&other.numer);
             let gcd_bd = self.denom.gcd(&other.denom);
             self.numer /= gcd_ac.clone();
-            self.numer *= other.denom.div_exact(gcd_bd.clone());
+            self.numer *= other.denom / gcd_bd.clone();
             self.denom /= gcd_bd;
-            self.denom *= other.numer.div_exact(gcd_ac);
+            self.denom *= other.numer / gcd_ac;
             self.reduce(); // TODO: remove this line. see #8.
         }
     }
@@ -584,9 +552,9 @@ mod opassign {
             let gcd_ad = self.numer.gcd(&other.denom);
             let gcd_bc = self.denom.gcd(&other.numer);
             self.numer /= gcd_ad.clone();
-            self.numer *= other.numer.div_exact(gcd_bc.clone());
+            self.numer *= other.numer / gcd_bc.clone();
             self.denom /= gcd_bc;
-            self.denom *= other.denom.div_exact(gcd_ad);
+            self.denom *= other.denom / gcd_ad;
             self.reduce(); // TODO: remove this line. see #8.
         }
     }
@@ -645,7 +613,7 @@ mod opassign {
             }
             let gcd = self.numer.gcd(&other);
             self.numer /= gcd.clone();
-            self.denom *= other.div_exact(gcd);
+            self.denom *= other / gcd;
             self.reduce(); // TODO: remove this line. see #8.
         }
     }
@@ -658,7 +626,7 @@ mod opassign {
             }
             let gcd = self.denom.gcd(&other);
             self.denom /= gcd.clone();
-            self.numer *= other.div_exact(gcd);
+            self.numer *= other / gcd;
             self.reduce(); // TODO: remove this line. see #8.
         }
     }
@@ -832,8 +800,8 @@ where
         let gcd_ad = self.numer.gcd(&rhs.denom);
         let gcd_bc = self.denom.gcd(&rhs.numer);
         Ratio::new(
-            self.numer.div_exact(gcd_ad.clone()) * (rhs.numer.div_exact(gcd_bc.clone())),
-            self.denom.div_exact(gcd_bc) * (rhs.denom.div_exact(gcd_ad)),
+            self.numer / gcd_ad.clone() * (rhs.numer / gcd_bc.clone()),
+            self.denom / gcd_bc * (rhs.denom / gcd_ad),
         )
     }
 }
@@ -849,10 +817,7 @@ where
             return result;
         }
         let gcd = self.denom.gcd(&rhs);
-        Ratio::new(
-            self.numer * (rhs.div_exact(gcd.clone())),
-            self.denom.div_exact(gcd),
-        )
+        Ratio::new(self.numer * (rhs / gcd.clone()), self.denom / gcd)
     }
 }
 
@@ -872,8 +837,8 @@ where
         let gcd_ac = self.numer.gcd(&rhs.numer);
         let gcd_bd = self.denom.gcd(&rhs.denom);
         Ratio::new(
-            self.numer.div_exact(gcd_ac.clone()) * (rhs.denom.div_exact(gcd_bd.clone())),
-            self.denom.div_exact(gcd_bd) * (rhs.numer.div_exact(gcd_ac)),
+            self.numer / gcd_ac.clone() * (rhs.denom / gcd_bd.clone()),
+            self.denom / gcd_bd * (rhs.numer / gcd_ac),
         )
     }
 }
@@ -890,10 +855,7 @@ where
             return result;
         }
         let gcd = self.numer.gcd(&rhs);
-        Ratio::new(
-            self.numer.div_exact(gcd.clone()),
-            self.denom * (rhs.div_exact(gcd)),
-        )
+        Ratio::new(self.numer / gcd.clone(), self.denom * (rhs / gcd))
     }
 }
 
@@ -945,10 +907,9 @@ where
         let gcd_ad = self.numer.gcd(&rhs.denom);
         let gcd_bc = self.denom.gcd(&rhs.numer);
         Some(Ratio::new(
-            (self.numer.clone().div_exact(gcd_ad.clone()))
-                .checked_mul(&(rhs.numer.clone().div_exact(gcd_bc.clone())))?,
-            (self.denom.clone().div_exact(gcd_bc))
-                .checked_mul(&(rhs.denom.clone().div_exact(gcd_ad)))?,
+            (self.numer.clone() / gcd_ad.clone())
+                .checked_mul(&(rhs.numer.clone() / gcd_bc.clone()))?,
+            (self.denom.clone() / gcd_bc).checked_mul(&(rhs.denom.clone() / gcd_ad))?,
         ))
     }
 }
@@ -971,10 +932,9 @@ where
             let gcd_ac = self.numer.gcd(&rhs.numer);
             let gcd_bd = self.denom.gcd(&rhs.denom);
             (
-                (self.numer.clone().div_exact(gcd_ac.clone()))
-                    .checked_mul(&(rhs.denom.clone().div_exact(gcd_bd.clone())))?,
-                (self.denom.clone().div_exact(gcd_bd))
-                    .checked_mul(&(rhs.numer.clone().div_exact(gcd_ac)))?,
+                (self.numer.clone() / gcd_ac.clone())
+                    .checked_mul(&(rhs.denom.clone() / gcd_bd.clone()))?,
+                (self.denom.clone() / gcd_bd).checked_mul(&(rhs.numer.clone() / gcd_ac))?,
             )
         };
         // Manual `reduce()`, avoiding sharp edges
@@ -986,8 +946,8 @@ where
             Some(Self::one())
         } else {
             let g = numer.gcd(&denom);
-            let numer = numer.div_exact(g.clone());
-            let denom = denom.div_exact(g);
+            let numer = numer / g.clone();
+            let denom = denom / g;
             let raw = if denom < T::zero() {
                 // We need to keep denom positive, but 2's-complement MIN may
                 // overflow negation -- instead we can check multiplying -1.
@@ -1008,7 +968,7 @@ macro_rules! checked_arith_impl {
             #[inline]
             fn $method(&self, rhs: &Ratio<T>) -> Option<Ratio<T>> {
                 let gcd = self.denom.clone().gcd(&rhs.denom);
-                let lcm = (self.denom.clone().div_exact(gcd.clone())).checked_mul(&rhs.denom)?;
+                let lcm = (self.denom.clone() / gcd.clone()).checked_mul(&rhs.denom)?;
                 let lhs_numer = (lcm.clone() / self.denom.clone()).checked_mul(&self.numer)?;
                 let rhs_numer = (lcm.clone() / rhs.denom.clone()).checked_mul(&rhs.numer)?;
                 Some(Ratio::new(lhs_numer.$method(&rhs_numer)?, lcm))

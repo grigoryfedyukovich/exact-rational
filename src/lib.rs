@@ -339,61 +339,32 @@ impl Rational {
         Some(wide::product(&self.widen(), &rhs.widen(), true))
     }
 
-    /// Compute self + b × c exactly without constructing a product as a
-    /// separate rational.
-    #[inline]
-    pub fn add_mul(&self, b: &Self, c: &Self) -> Self {
-        self.accumulate_product(b, c, false)
-    }
-
-    /// Compute self − b × c exactly without constructing a product as a
-    /// separate rational.
+    /// Compute self − b × c exactly. Inline operands first try a single
+    /// normalization. Wider operands cancel factors before multiplication.
     #[inline]
     pub fn sub_mul(&self, b: &Self, c: &Self) -> Self {
-        self.accumulate_product(b, c, true)
-    }
-
-    #[inline]
-    fn accumulate_product(&self, b: &Self, c: &Self, subtract: bool) -> Self {
         if b.is_zero() || c.is_zero() {
             return self.clone();
         }
         if let (Inline(x, xd), Inline(y, yd), Inline(z, zd)) = (&self.0, &b.0, &c.0) {
             let (xd, yd, zd) = (xd.get(), yd.get(), zd.get());
-            if (x.unsigned_abs() | y.unsigned_abs() | z.unsigned_abs() | xd | yd | zd) < 1 << 20 {
-                // Three factors and the signed sum fit in a single word.
-                let p = *y * *z;
-                let p = if subtract { -p } else { p };
-                let q = yd * zd;
-                let (n, d) = if q == xd {
-                    (*x + p, q)
-                } else {
-                    (*x * q as i64 + p * xd as i64, q * xd)
-                };
-                return Self::reduce128(n < 0, n.unsigned_abs() as u128, d as u128);
-            }
             let p = (*y as i128) * (*z as i128);
-            let p = if subtract { -p } else { p };
             let q = (yd as u128) * (zd as u128);
             if q == xd as u128 {
-                let n = *x as i128 + p;
+                let n = *x as i128 - p;
                 return Self::reduce128(n < 0, n.unsigned_abs(), q);
             }
             if let Some(a) = fused(*x, xd, p, q) {
                 return a;
             }
-            return wide::fused_words((*x, xd), (*y, yd), (*z, zd), subtract);
+            return wide::fused_words(*x, xd, *y, yd, *z, zd);
         }
-        if let (Repr::Wide(a), Repr::Wide(b), Repr::Wide(c)) = (&self.0, &b.0, &c.0) {
-            return wide::accumulate_product(a, b, c, subtract);
+        if let (Repr::Wide(x), Repr::Wide(y), Repr::Wide(z)) = (&self.0, &b.0, &c.0)
+            && let Some(result) = wide::fused_whole(x, y, z)
+        {
+            return result;
         }
-        if b == &Self::ONE || b == &Self::MINUS_ONE {
-            return self.sum(c, subtract ^ (b == &Self::MINUS_ONE));
-        }
-        if c == &Self::ONE || c == &Self::MINUS_ONE {
-            return self.sum(b, subtract ^ (c == &Self::MINUS_ONE));
-        }
-        wide::accumulate_product(&self.widen(), &b.widen(), &c.widen(), subtract)
+        self.sub(&b.mul(c))
     }
 }
 
@@ -402,7 +373,7 @@ fn fused(x: i64, xd: u64, p: i128, q: u128) -> Option<Rational> {
     let a = (x.unsigned_abs() as u128).checked_mul(q)?;
     let b = p.unsigned_abs().checked_mul(xd as u128)?;
     let d = q.checked_mul(xd as u128)?;
-    let (neg, n) = if (x < 0) == (p < 0) {
+    let (neg, n) = if (x < 0) != (p < 0) {
         (x < 0, a.checked_add(b)?)
     } else if a >= b {
         (x < 0, a - b)

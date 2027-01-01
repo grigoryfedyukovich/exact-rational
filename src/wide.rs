@@ -53,22 +53,12 @@ pub(super) fn product(a: &Wide, b: &Wide, invert: bool) -> Rational {
         return Rational::pack(neg, n.into_owned(), d.into_owned());
     }
     let (bn, bd) = if invert { (&b.d, &b.n) } else { (&b.n, &b.d) };
-    let (n, d) = product_magnitudes(&a.n, &a.d, bn, bd);
-    Rational::pack(neg, n, d)
-}
-
-fn product_magnitudes(
-    a_num: &BigUint,
-    a_den: &BigUint,
-    b_num: &BigUint,
-    b_den: &BigUint,
-) -> (BigUint, BigUint) {
-    if a_den.is_one() && b_den.is_one() {
-        return (a_num.mul(b_num), BigUint::ONE);
+    if a.d.is_one() && bd.is_one() {
+        return Rational::pack(neg, a.n.mul(bn), a.d.clone());
     }
-    let (x, v) = cancel(a_num, b_den);
-    let (y, u) = cancel(b_num, a_den);
-    (x.mul(y.as_ref()), u.mul(v.as_ref()))
+    let (x, v) = cancel(&a.n, bd);
+    let (y, u) = cancel(bn, &a.d);
+    Rational::pack(neg, x.mul(y.as_ref()), u.mul(v.as_ref()))
 }
 
 fn signed_sum(a: &BigUint, na: bool, b: &BigUint, nb: bool) -> (bool, BigUint) {
@@ -127,37 +117,17 @@ pub(super) fn sum(a: &Wide, b: &Wide, subtract: bool) -> Rational {
     }
 }
 
-pub(super) fn accumulate_product(a: &Wide, b: &Wide, c: &Wide, subtract: bool) -> Rational {
-    let (mut n, d) = product_magnitudes(&b.n, &b.d, &c.n, &c.d);
-    let neg = b.neg ^ c.neg;
-    if a.n.is_zero() {
-        return Rational::pack(neg ^ subtract, n, d);
+pub(super) fn fused_whole(a: &Wide, b: &Wide, c: &Wide) -> Option<Rational> {
+    if !(a.d.is_one() && b.d.is_one() && c.d.is_one()) {
+        return None;
     }
-    if a.d.is_one() && d.is_one() {
-        // Reuse the freshly allocated product limbs for whole number updates.
-        let product_negative = neg ^ subtract;
-        if a.neg == product_negative {
-            n += &a.n;
-            return Rational::pack(a.neg, n, d);
-        }
-        if n >= a.n {
-            n -= &a.n;
-            return Rational::pack(product_negative, n, d);
-        }
-        return Rational::pack(a.neg, a.n.sub(&n), d);
-    }
-    // Keep the reduced product on the stack and pack only the final result.
-    sum(a, &Wide { neg, n, d }, subtract)
+    let (neg, n) = signed_sum(&a.n, a.neg, &b.n.mul(&c.n), b.neg == c.neg);
+    Some(Rational::pack(neg, n, a.d.clone()))
 }
 
 // Word inputs with a possibly three-word result. The product of the two
 // right operands fits two words. Only the final scale needs a third word.
-pub(super) fn fused_words(
-    (a, b): (i64, u64),
-    (c, d): (i64, u64),
-    (e, f): (i64, u64),
-    subtract: bool,
-) -> Rational {
+pub(super) fn fused_words(a: i64, b: u64, c: i64, d: u64, e: i64, f: u64) -> Rational {
     let (p, q) = word_product(c.unsigned_abs(), d, e.unsigned_abs(), f);
     let g = double(b as u128, q) as u64;
     let (left, right) = if g == 1 {
@@ -167,7 +137,7 @@ pub(super) fn fused_words(
     };
     let x = BigUint::from(left) * a.unsigned_abs();
     let y = BigUint::from(p) * right;
-    let (neg, n) = signed_sum(&x, a < 0, &y, (c < 0) ^ (e < 0) ^ subtract);
+    let (neg, n) = signed_sum(&x, a < 0, &y, (c < 0) == (e < 0));
     if n.is_zero() {
         return Rational::ZERO;
     }

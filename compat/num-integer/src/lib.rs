@@ -69,34 +69,12 @@ pub trait Integer: Sized + Num + PartialOrd + Ord + Eq {
         None
     }
 
-    /// Optional fused arithmetic on raw ratios with positive denominators.
-    /// Computes self plus or minus the product of the two other ratios.
-    /// Results must be reduced with positive denominator. Return `None`
-    /// to retain ordinary multiplication followed by addition or subtraction.
-    #[doc(hidden)]
-    fn ratio_accumulate_product(
-        &self,
-        _denominator: &Self,
-        _left: (&Self, &Self),
-        _right: (&Self, &Self),
-        _subtract: bool,
-    ) -> Option<(Self, Self)> {
-        None
-    }
-
     /// Optional reduction of a raw ratio with a nonzero denominator.
     /// Results must be reduced with positive denominator. Return `None`
     /// to retain the generic implementation for unsupported values.
     #[doc(hidden)]
     fn ratio_reduced(&self, _denominator: &Self) -> Option<(Self, Self)> {
         None
-    }
-
-    /// Divide after a common factor has been established. Implementations
-    /// may exploit exact divisibility but must retain ordinary quotient semantics.
-    #[doc(hidden)]
-    fn div_exact(self, divisor: Self) -> Self {
-        self / divisor
     }
 
     /// Optional value-based fraction hashing. Equal ratios, including raw

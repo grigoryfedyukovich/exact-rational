@@ -119,18 +119,6 @@ impl ops::Neg for &Integer {
 
 macro_rules! binary {
     ($ty:ident, $trait:ident, $method:ident, $assign:ident, $assign_method:ident, $operation:expr) => {
-        binary!(
-            $ty,
-            $trait,
-            $method,
-            $assign,
-            $assign_method,
-            $operation,
-            |left: $ty, right: &$ty| ($operation)(&left, right),
-            |left: &mut $ty, right: &$ty| { *left = ($operation)(left, right) }
-        );
-    };
-    ($ty:ident, $trait:ident, $method:ident, $assign:ident, $assign_method:ident, $operation:expr, $owned:expr, $in_place:expr) => {
         impl ops::$trait<&$ty> for &$ty {
             type Output = $ty;
             #[inline]
@@ -149,24 +137,24 @@ macro_rules! binary {
             type Output = $ty;
             #[inline]
             fn $method(self, rhs: &$ty) -> $ty {
-                ($owned)(self, rhs)
+                ($operation)(&self, rhs)
             }
         }
         impl ops::$trait for $ty {
             type Output = $ty;
             #[inline]
             fn $method(self, rhs: $ty) -> $ty {
-                ($owned)(self, &rhs)
+                ($operation)(&self, &rhs)
             }
         }
         impl ops::$assign<&$ty> for $ty {
             fn $assign_method(&mut self, rhs: &$ty) {
-                ($in_place)(self, rhs);
+                *self = ($operation)(self, rhs);
             }
         }
         impl ops::$assign for $ty {
             fn $assign_method(&mut self, rhs: $ty) {
-                ($in_place)(self, &rhs);
+                *self = ($operation)(self, &rhs);
             }
         }
     };
@@ -293,9 +281,7 @@ binary!(
     div,
     DivAssign,
     div_assign,
-    Integer::div_ref,
-    Integer::div_owned,
-    Integer::div_assign_ref
+    |a: &Integer, b: &Integer| a.checked_div(b).expect("integer division by zero")
 );
 binary!(
     Integer,
