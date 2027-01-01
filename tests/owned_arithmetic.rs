@@ -99,6 +99,67 @@ fn owned_word_products_reuse_the_wide_operand() {
 }
 
 #[test]
+fn owned_word_quotients_reuse_wide_storage() {
+    for divisor in [1u64, 3, 1u64 << 63, u64::MAX] {
+        let mut words = Vec::with_capacity(8);
+        words.extend([17, u64::MAX, 1, 1]);
+        let allocation = words.as_ptr();
+        let value = U::from_words_le(words);
+        let expected = &value / divisor;
+        let quotient = value / U::from(divisor);
+        assert_eq!(quotient, expected);
+        let words = quotient.into_words_le();
+        assert_eq!(words.as_ptr(), allocation);
+    }
+
+    for divisor in [1i64, -1, 3, -3, i64::MIN, i64::MAX] {
+        for negative in [false, true] {
+            let words = vec![17, u64::MAX, 1, 1];
+            let allocation = words.as_ptr();
+            let mut value = Z::from_words_le(negative, words);
+            let divisor = Z::from(divisor);
+            let expected = &value / &divisor;
+            value /= &divisor;
+            assert_eq!(value, expected);
+            let (_, words) = value.into_words_le();
+            assert_eq!(words.as_ptr(), allocation);
+        }
+    }
+}
+
+#[test]
+fn owned_word_quotients_shrink_to_canonical_inline_values() {
+    let value = Z::from_words_le(true, vec![1, 0, 1]);
+    let bound = Z::from(1u128 << 127);
+    let quotient = value.clone() / 2u32;
+    assert!(quotient.is_inline());
+    assert_eq!(quotient, -&bound);
+    let mut quotient = value;
+    quotient /= -2i64;
+    assert!(quotient.is_inline());
+    assert_eq!(quotient, bound);
+
+    let mut quotient = U::from_words_le(vec![1, 0, 1]);
+    quotient /= 3u64;
+    assert!(quotient.is_inline());
+    assert_eq!(quotient, U::from(u128::MAX / 3));
+}
+
+#[test]
+fn owned_quotient_fallback_matches_borrowed_division() {
+    let value = Z::from_words_le(true, vec![17, 0, 1, 1]);
+    let divisor = Z::from((1u128 << 64) + 13);
+    let mut quotient = value.clone();
+    quotient /= divisor.clone();
+    assert_eq!(quotient, &value / &divisor);
+    assert_eq!(value.clone() / divisor.clone(), &value / &divisor);
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| quotient /= Z::ZERO));
+    assert!(result.is_err());
+    assert_eq!(quotient, &value / divisor);
+}
+
+#[test]
 fn owned_shifts_match_borrowed_shifts_at_word_boundaries() {
     for words in [
         vec![],

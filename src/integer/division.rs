@@ -47,6 +47,37 @@ impl Integer {
         Some(Self::from_division_magnitude(negative, quotient))
     }
 
+    #[inline]
+    fn try_div_assign_word(&mut self, rhs: &Self) -> bool {
+        if self.mag.try_div_assign_word(&rhs.mag) {
+            // A wide dividend divided by one word has a nonzero quotient.
+            self.negative ^= rhs.negative;
+            true
+        } else {
+            false
+        }
+    }
+
+    #[inline]
+    pub(super) fn div_ref(&self, rhs: &Self) -> Self {
+        self.checked_div(rhs).expect("integer division by zero")
+    }
+
+    #[inline]
+    pub(super) fn div_owned(mut self, rhs: &Self) -> Self {
+        if self.try_div_assign_word(rhs) {
+            self
+        } else {
+            self.div_ref(rhs)
+        }
+    }
+
+    pub(super) fn div_assign_ref(&mut self, rhs: &Self) {
+        if !self.try_div_assign_word(rhs) {
+            *self = self.div_ref(rhs);
+        }
+    }
+
     /// Returns the remainder from truncating division, or `None` if `rhs` is zero.
     pub fn checked_rem(&self, rhs: &Self) -> Option<Self> {
         if rhs.is_zero() {

@@ -17,3 +17,5 @@ Owned word multiplication, shifts, unsigned bitwise operations, and clone-from c
 Known-exact word division uses a checked low-to-high modular-inverse quotient pass. Rational normalization and cancellation dispatch to it; ordinary quotient semantics remain available for nonexact inputs.
 
 Integer hashes encode canonical magnitudes and signs. Compatible fraction hashing reduces raw pairs before hashing, avoiding continued-fraction traversal; hashes are not a persistent serialization format.
+
+Owned word quotient division can reuse existing limbs and normalizes the result back to inline storage when it fits.
