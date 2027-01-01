@@ -1,4 +1,4 @@
-use exact_rational::Integer;
+use exact_rational::{BigUint, Integer};
 
 #[test]
 fn power_of_two_division_preserves_truncating_signs_and_word_boundaries() {
@@ -66,4 +66,31 @@ fn same_width_division_handles_the_transition_from_quotient_one_to_two() {
 
     let adjacent = divisor.add(&Integer::ONE);
     assert_eq!(adjacent.div_rem(&divisor), (Integer::ONE, Integer::ONE));
+}
+
+#[test]
+fn short_multiword_division_recomposes_and_matches_single_outputs() {
+    let mut seed = 0x4bac_39be_75a1_a0e1u64;
+    let mut word = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for (n, d) in [(3, 2), (3, 3), (4, 2), (4, 3), (4, 4)] {
+        for high in [1, 3, 1 << 63, u64::MAX] {
+            for _ in 0..64 {
+                let mut divisor: Vec<_> = (0..d - 1).map(|_| word()).collect();
+                divisor.push(high);
+                let divisor = BigUint::from_words_le(divisor);
+                let dividend = BigUint::from_words_le((0..n).map(|_| word()).collect());
+
+                let (q, r) = dividend.div_rem(&divisor);
+                assert!(r < divisor);
+                assert_eq!(&q * &divisor + &r, dividend);
+                assert_eq!(dividend.checked_div(&divisor), Some(q));
+                assert_eq!(dividend.checked_rem(&divisor), Some(r));
+            }
+        }
+    }
 }

@@ -19,3 +19,5 @@ Known-exact word division uses a checked low-to-high modular-inverse quotient pa
 Integer hashes encode canonical magnitudes and signs. Compatible fraction hashing reduces raw pairs before hashing, avoiding continued-fraction traversal; hashes are not a persistent serialization format.
 
 Owned word quotient division can reuse existing limbs and normalizes the result back to inline storage when it fits.
+
+Short multiword quotients and remainders use fixed-size normalized stack storage.
